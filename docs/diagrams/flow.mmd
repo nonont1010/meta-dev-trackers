@@ -1,0 +1,7 @@
+flowchart LR
+  surface[CLI TUI GUI or WEB] --> commands[commands.py]
+  commands --> model[model.reduce_snapshot]
+  commands --> store[store.py]
+  store --> disk[".tracker files"]
+  disk --> snapshot[Snapshot hash]
+  snapshot --> surface

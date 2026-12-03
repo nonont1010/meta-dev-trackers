@@ -1,0 +1,27 @@
+                         metatrack
+  +----------+  +----------+  +----------+  +----------+
+  |   CLI    |  |   TUI    |  |   GUI    |  |   WEB    |
+  | argparse |  |  frame   |  |  layout  |  |  HTTP    |
+  +----+-----+  +----+-----+  +----+-----+  +----+-----+
+       |             |             |             |
+       +-------------+------+------+-------------+
+                            |
+                     +------+------+
+                     |  commands   |  init event set check phase
+                     |             |  tokens import manifest app
+                     +------+------+
+                            |
+              +-------------+-------------+
+              |                           |
+        +-----+-----+               +-----+-----+
+        |   model   |               |   store   |
+        |  reduce   |               | append /  |
+        |   hash    |               |  replace  |
+        +-----------+               +-----+-----+
+                                          |
+                                          v
+                              <root>/.tracker/
+                                plan.json
+                                events/<id>.jsonl
+                                checks/<name>.json
+                                tokens/<id>.json

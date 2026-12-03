@@ -1,0 +1,13 @@
+sequenceDiagram
+  participant Agent
+  participant CLI
+  participant Commands
+  participant Disk
+  participant Web
+  Agent->>CLI: meta-track api progress 40 "routes"
+  CLI->>Commands: record_event
+  Commands->>Disk: append events/api.jsonl
+  Commands-->>CLI: snapshotHash
+  Web->>Commands: snapshot
+  Commands->>Disk: read plan and events
+  Commands-->>Web: same hash when TRACKER_NOW matches

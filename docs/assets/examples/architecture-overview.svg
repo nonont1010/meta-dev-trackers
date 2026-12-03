@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 280" role="img" aria-label="Four surfaces, one core">
+      <rect width="960" height="280" fill="#050811"/>
+      <g font-family="ui-monospace, monospace" font-size="16" fill="#f0f6fc" text-anchor="middle">
+        <rect x="40" y="36" width="140" height="56" rx="8" fill="#070d1c" stroke="#00e5ff" stroke-width="2"/>
+        <text x="110" y="70">CLI</text>
+        <rect x="220" y="36" width="140" height="56" rx="8" fill="#070d1c" stroke="#00e5ff" stroke-width="2"/>
+        <text x="290" y="70">TUI</text>
+        <rect x="400" y="36" width="140" height="56" rx="8" fill="#070d1c" stroke="#00e5ff" stroke-width="2"/>
+        <text x="470" y="70">GUI</text>
+        <rect x="580" y="36" width="140" height="56" rx="8" fill="#070d1c" stroke="#00e5ff" stroke-width="2"/>
+        <text x="650" y="70">WEB</text>
+        <rect x="300" y="160" width="240" height="64" rx="8" fill="#070d1c" stroke="#00ff9d" stroke-width="2"/>
+        <text x="420" y="198">commands + store</text>
+      </g>
+      <g stroke="#38bdf8" stroke-width="2" fill="none">
+        <path d="M110 92 V130 H420 V160"/>
+        <path d="M290 92 V140 H420"/>
+        <path d="M470 92 V140 H420"/>
+        <path d="M650 92 V130 H420 V160"/>
+      </g>
+    </svg>
+    

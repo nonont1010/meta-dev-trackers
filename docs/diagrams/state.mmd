@@ -1,0 +1,9 @@
+stateDiagram-v2
+  [*] --> queued: no events
+  queued --> running: start or progress
+  running --> running: progress or note
+  running --> done: done
+  running --> blocked: blocked
+  running --> failed: failed
+  note --> running: only notes
+  done --> queued: set pending is rejected

@@ -1,0 +1,75 @@
+# Running
+
+[← Docs](README.md)
+
+## Table of contents
+
+- [Prerequisites](#prerequisites)
+- [Install](#install)
+- [Commands](#commands)
+- [Environment](#environment)
+- [Exit codes](#exit-codes)
+- [Web](#web)
+
+## Prerequisites
+
+Python 3.11 or newer, standard library only. The desktop window needs Tk. On the machine where this was developed, `/usr/bin/python3` has Tk and the `python3` on `PATH` does not. Set `PYTHON` to an interpreter that can `import tkinter` before `meta-track gui`.
+
+No pip packages are required to run the tracker. The test gate uses pytest, which is already installed for `/usr/bin/python3` on that machine. A checkout on another host can use a virtualenv with pytest; that environment is gitignored.
+
+## Install
+
+From a checkout, no install step:
+
+```bash
+export PYTHON=/usr/bin/python3   # any Python 3.11+ with Tk if you want the GUI
+bin/meta-track --help
+```
+
+`bin/meta-track` puts `src` on `PYTHONPATH` and runs `python -m metatrack`. There is no package index release.
+
+## Commands
+
+Global options may appear before or after the command: `--root DIR`, `--json`.
+
+| Command | Effect |
+|---|---|
+| `init [NAME] [--force]` | Create `.tracker/plan.json`. `--force` replaces the plan only. |
+| `event AGENT STATE [PCT] MSG...` | Append one event. States: `start`, `progress`, `done`, `blocked`, `failed`, `note`. |
+| `AGENT STATE [PCT] MSG...` | Same as `event`, unless `AGENT` is itself a command word. |
+| `set ID pending\|running\|done\|failed [NOTE...]` | Build-tracker words. The id must already be in the plan. |
+| `check NAME pass\|fail\|running\|skip [DETAIL...]` | Last write wins for that check. |
+| `phase ID pending\|active\|done` | Update one phase. |
+| `tokens AGENT INPUT CACHE_READ OUTPUT [CONTEXT_USED] [MODEL]` | Replace that agent's token sample. |
+| `show` | One line per agent: `<id> <buildState> <name> <lastMsg>`. |
+| `events AGENT` | Last 2000 kept events as JSON. |
+| `import-tasks FILE` | Merge a build-tracker task list. |
+| `plan --manifest FILE [--out REL] [--phase id=status,...]` | Compile a `SWARM.md` manifest. |
+| `app URL [LABEL]` | Set the header link. `URL` of `-` clears it. |
+| `serve [--host HOST] [--port PORT]` | Web UI. Default `127.0.0.1:4780`. |
+| `tui` | Curses UI. |
+| `gui` | Tk window. |
+
+Aliases: `--init`, `--check`, `--phase`, `--tokens`.
+
+Help is `meta-track --help`. Putting `--help` after `serve` is parsed as a serve invocation, not as help text.
+
+## Environment
+
+| Variable | Meaning |
+|---|---|
+| `PYTHON` | Interpreter used by `bin/meta-track`. Default `python3`. |
+| `TRACKER_ROOT` | Project directory when `--root` is omitted. |
+| `TRACKER_NOW` | Clock override, `YYYY-MM-DDTHH:MM:SS.mmmZ`. Tests set this so hashes match. |
+
+## Exit codes
+
+| Code | When |
+|---|---|
+| 0 | Success, including `--help`. |
+| 1 | Validation, not found, or illegal transition. Stderr is `meta-track: <code>: <message>`. |
+| 2 | Corrupt plan, lock timeout, storage error, or path escape. |
+
+## Web
+
+`GET /healthz` returns `ok`. `GET /api/state` returns the snapshot. `GET /api/stream` sends the snapshot when the hash changes. POST bodies are at most 65536 bytes. The page is static; it does not embed the project name on the server. Links use `safeHref` and accept only `http://`, `https://`, or a single-slash path.

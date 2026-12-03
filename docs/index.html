@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>metatrack</title>
+  <meta name="description" content="One tracker with a CLI, TUI, GUI, and loopback web page.">
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <meta property="og:title" content="metatrack">
+  <meta property="og:description" content="One snapshot. Four surfaces. Loopback by default.">
+  <meta property="og:image" content="assets/logo.png">
+  <style>
+    :root {
+      --bg-void: #050811;
+      --bg-panel: rgba(11, 20, 40, 0.88);
+      --neon-cyan: #00e5ff;
+      --neon-blue: #38bdf8;
+      --neon-emerald: #00ff9d;
+      --text-bright: #f0f6fc;
+      --text-muted: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background-color: var(--bg-void);
+      background-image:
+        radial-gradient(circle at 50% 0%, rgba(0, 229, 255, 0.14), transparent 55%),
+        linear-gradient(rgba(0, 229, 255, 0.07) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 229, 255, 0.07) 1px, transparent 1px);
+      background-size: 100% 100%, 96px 96px, 96px 96px;
+      color: var(--text-bright);
+      font: 16px/1.5 ui-monospace, monospace;
+    }
+    a { color: var(--neon-cyan); }
+    header, main { width: min(1100px, calc(100% - 32px)); margin: 0 auto; }
+    header { padding: 32px 0 8px; }
+    h1, h2 { font-weight: 700; letter-spacing: 0.04em; }
+    h1 { font-size: 2rem; margin: 0.2em 0; }
+    .muted { color: var(--text-muted); }
+    .hero-img { width: 100%; height: auto; border: 1px solid rgba(0, 229, 255, 0.35); border-radius: 12px; }
+    .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    button, .btn {
+      background: #070d1c;
+      color: var(--text-bright);
+      border: 1px solid var(--neon-cyan);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font: inherit;
+      cursor: pointer;
+    }
+    button.active, .pill.active { border-color: var(--neon-emerald); color: var(--neon-emerald); }
+    .pill { border-radius: 999px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    .card, pre, #md-viewer, .cmd {
+      background: var(--bg-panel);
+      border: 1px solid rgba(0, 229, 255, 0.35);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .card h3 { margin: 0 0 8px; color: var(--neon-cyan); }
+    pre { overflow: auto; }
+    input[type="search"] {
+      width: min(420px, 100%);
+      background: #070d1c;
+      color: var(--text-bright);
+      border: 1px solid var(--neon-blue);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font: inherit;
+    }
+    .cmd[hidden] { display: none; }
+    #md-body { overflow: auto; }
+    #md-body pre, #md-body code { font-family: inherit; }
+    #md-body a { text-decoration: underline; }
+    img.zoom { max-width: 100%; cursor: zoom-in; }
+    dialog { background: var(--bg-void); color: var(--text-bright); border: 1px solid var(--neon-cyan); border-radius: 12px; }
+    @media (max-width: 700px) {
+      h1 { font-size: 1.5rem; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { scroll-behavior: auto !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <img class="hero-img" src="assets/logo.svg" alt="metatrack">
+    <h1>metatrack</h1>
+    <p class="muted">One snapshot for a CLI, a TUI, a desktop window, and a loopback web page. Version 0.1.0. Four surfaces. No runtime dependencies.</p>
+    <div class="row">
+      <button type="button" id="copy-install" data-copy="git clone https://github.com/nonont1010/meta-dev-trackers.git&#10;cd meta-dev-trackers&#10;bin/meta-track --help">Copy install</button>
+      <a class="btn" href="https://github.com/nonont1010/meta-dev-trackers">GitHub</a>
+      <a class="btn" href="usermanual/README.md">User manual</a>
+      <a class="btn" href="?doc=purpose.md">Open the purpose doc</a>
+    </div>
+  </header>
+  <main>
+    <section>
+      <h2>Architecture</h2>
+      <img class="zoom" id="arch" src="assets/examples/architecture-overview.svg" alt="CLI, TUI, GUI, and web feeding one command core">
+      <dialog id="zoom"><img alt="" width="960"></dialog>
+    </section>
+    <section>
+      <h2>Commands</h2>
+      <div class="row">
+        <input id="q" type="search" placeholder="Filter commands" aria-label="Filter commands">
+        <button type="button" class="pill active" data-cat="all">all</button>
+        <button type="button" class="pill" data-cat="record">record</button>
+        <button type="button" class="pill" data-cat="inspect">inspect</button>
+        <button type="button" class="pill" data-cat="surface">surface</button>
+      </div>
+      <div id="cmds">
+        <article class="cmd" data-cat="record" data-name="init"><h3>init</h3><p>Create <code>.tracker/plan.json</code>.</p><button type="button" data-copy="bin/meta-track --root . init &quot;Demo&quot;">Copy</button></article>
+        <article class="cmd" data-cat="record" data-name="event"><h3>event</h3><p>Append start, progress, done, blocked, failed, or note.</p><button type="button" data-copy="bin/meta-track --root . api progress 40 &quot;routes landed&quot;">Copy</button></article>
+        <article class="cmd" data-cat="record" data-name="set"><h3>set</h3><p>Build-tracker state for an id already in the plan.</p><button type="button" data-copy="bin/meta-track --root . set T1 done &quot;landed&quot;">Copy</button></article>
+        <article class="cmd" data-cat="record" data-name="check"><h3>check</h3><p>Write one check file. Last write wins.</p><button type="button" data-copy="bin/meta-track --root . check unit-core pass &quot;ok&quot;">Copy</button></article>
+        <article class="cmd" data-cat="inspect" data-name="show"><h3>show</h3><p>One line per agent.</p><button type="button" data-copy="bin/meta-track --root . show">Copy</button></article>
+        <article class="cmd" data-cat="inspect" data-name="events"><h3>events</h3><p>Last 2000 kept events for one agent.</p><button type="button" data-copy="bin/meta-track --root . events api">Copy</button></article>
+        <article class="cmd" data-cat="surface" data-name="serve"><h3>serve</h3><p>Loopback web UI on port 4780. No authentication.</p><button type="button" data-copy="bin/meta-track --root . serve">Copy</button></article>
+        <article class="cmd" data-cat="surface" data-name="tui"><h3>tui</h3><p>Curses view of the same snapshot.</p><button type="button" data-copy="bin/meta-track --root . tui">Copy</button></article>
+        <article class="cmd" data-cat="surface" data-name="gui"><h3>gui</h3><p>Tk window. Needs a Python built with Tk.</p><button type="button" data-copy="bin/meta-track --root . gui">Copy</button></article>
+      </div>
+    </section>
+    <section>
+      <h2>Quickstart</h2>
+      <pre id="quick">bin/meta-track --root . init "Demo"
+bin/meta-track --root . api start "reading the contract"
+bin/meta-track --root . show</pre>
+      <button type="button" data-copy-target="quick">Copy quickstart</button>
+    </section>
+    <section>
+      <h2>Documentation</h2>
+      <div class="grid">
+        <article class="card"><h3>Purpose</h3><button type="button" data-md="purpose.md">Read</button> <a href="purpose.md" download>Download raw .md</a></article>
+        <article class="card"><h3>Architecture</h3><button type="button" data-md="architecture.md">Read</button> <a href="architecture.md" download>Download raw .md</a></article>
+        <article class="card"><h3>Running</h3><button type="button" data-md="running.md">Read</button> <a href="running.md" download>Download raw .md</a></article>
+        <article class="card"><h3>How-to</h3><button type="button" data-md="how-to.md">Read</button> <a href="how-to.md" download>Download raw .md</a></article>
+        <article class="card"><h3>Evidence</h3><button type="button" data-md="EVIDENCE.md">Read</button> <a href="EVIDENCE.md" download>Download raw .md</a></article>
+        <article class="card"><h3>Testing</h3><button type="button" data-md="TESTING.md">Read</button> <a href="TESTING.md" download>Download raw .md</a></article>
+        <article class="card"><h3>User manual</h3><button type="button" data-md="usermanual/README.md">Read</button> <a href="usermanual/README.md" download>Download raw .md</a></article>
+      </div>
+      <article id="md-viewer">
+        <div class="row">
+          <h2 id="md-title">purpose.md</h2>
+          <a id="md-download" href="purpose.md" download>Download raw .md</a>
+          <a id="md-raw" href="https://raw.githubusercontent.com/nonont1010/meta-dev-trackers/main/docs/purpose.md">Raw on GitHub</a>
+        </div>
+        <div id="md-body"></div>
+      </article>
+    </section>
+    <section>
+      <h2>Icons</h2>
+      <div class="row">
+        <img src="assets/icons/icon-core.svg" width="64" height="64" alt="Core">
+        <img src="assets/icons/icon-store.svg" width="64" height="64" alt="Store">
+        <img src="assets/icons/icon-cli.svg" width="64" height="64" alt="CLI">
+        <img src="assets/icons/icon-web.svg" width="64" height="64" alt="Web">
+        <img src="assets/icons/icon-verify.svg" width="64" height="64" alt="Verify">
+      </div>
+    </section>
+  </main>
+  <script type="module" src="assets/js/md-viewer.js"></script>
+  <script>
+    const q = document.querySelector("#q");
+    let cat = "all";
+    function apply() {
+      const needle = q.value.trim().toLowerCase();
+      for (const el of document.querySelectorAll(".cmd")) {
+        const name = el.dataset.name;
+        const okCat = cat === "all" || el.dataset.cat === cat;
+        el.hidden = !(okCat && name.includes(needle));
+      }
+    }
+    q.addEventListener("input", apply);
+    for (const pill of document.querySelectorAll(".pill")) {
+      pill.addEventListener("click", () => {
+        cat = pill.dataset.cat;
+        for (const other of document.querySelectorAll(".pill")) other.classList.toggle("active", other === pill);
+        apply();
+      });
+    }
+    async function copyText(text) {
+      try { await navigator.clipboard.writeText(text); } catch { /* clipboard may be denied */ }
+    }
+    for (const node of document.querySelectorAll("[data-copy]")) {
+      node.addEventListener("click", () => copyText(node.dataset.copy.replaceAll("&#10;", "\n")));
+    }
+    for (const node of document.querySelectorAll("[data-copy-target]")) {
+      node.addEventListener("click", () => copyText(document.getElementById(node.dataset.copyTarget).textContent));
+    }
+    const dialog = document.querySelector("#zoom");
+    document.querySelector("#arch").addEventListener("click", () => {
+      dialog.querySelector("img").src = "assets/examples/architecture-overview.svg";
+      dialog.showModal();
+    });
+    dialog.addEventListener("click", () => dialog.close());
+  </script>
+</body>
+</html>

@@ -1,0 +1,69 @@
+# metatrack
+
+![metatrack](docs/assets/logo.svg)
+
+One tracker for parallel work. A CLI, a TUI, a Tk window, and a loopback web page call the same commands and write one `.tracker/` directory.
+
+The web page has no login and binds to `127.0.0.1:4780` unless you pass `--host`.
+
+**Version 0.1.0.** Sound studio, project book, and sidekick comments are specified and not built yet.
+
+## Quickstart
+
+```bash
+git clone https://github.com/nonont1010/meta-dev-trackers.git
+cd meta-dev-trackers
+export PYTHON=/usr/bin/python3
+bin/meta-track --help
+bin/meta-track --root /path/to/project init "Demo"
+bin/meta-track --root /path/to/project api start "reading the contract"
+bin/meta-track --root /path/to/project show
+```
+
+`show` prints `api running api reading the contract`.
+
+Verify the checkout:
+
+```bash
+PYTHON=/usr/bin/python3 scripts/verify.sh
+```
+
+A good run prints `PASS <n>/<n> <seconds>s`.
+
+## Surfaces
+
+| Surface | Command | Notes |
+|---|---|---|
+| CLI | `bin/meta-track` | argv, aliases, exit codes |
+| TUI | `bin/meta-track tui` | `j`/`k`, `?`, `q` |
+| GUI | `bin/meta-track gui` | Tk. Use a Python that imports tkinter |
+| Web | `bin/meta-track serve` | `http://127.0.0.1:4780/` |
+
+## Docs
+
+Browse the site from a checkout at [docs/index.html](docs/index.html), or on GitHub Pages at <https://nonont1010.github.io/meta-dev-trackers/>.
+
+| Guide | What it answers |
+|---|---|
+| [Purpose](docs/purpose.md) | Why one tracker, and the trust boundary |
+| [Architecture](docs/architecture.md) | Modules, snapshot hash, on-disk layout |
+| [Running](docs/running.md) | Commands, environment, exit codes |
+| [How-to](docs/how-to.md) | Recipes that were run against this tree |
+| [User manual](docs/usermanual/README.md) | Chapter by chapter |
+| [Testing](docs/TESTING.md) | The verify gate |
+| [Evidence](docs/EVIDENCE.md) | The gate output recorded for this publish |
+
+## Layout
+
+| Path | What |
+|---|---|
+| `src/metatrack/` | Library and adapters |
+| `tests/` | smoke through security |
+| `scripts/verify.sh` | One-line gate |
+| `docs/` | Guides and the Pages site |
+| `spec/03-unified-tracker/` | The implementation contract |
+| `assets/logo.svg` | Square mark |
+
+## License
+
+[MIT](LICENSE)

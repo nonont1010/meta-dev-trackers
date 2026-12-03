@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" role="img" aria-label="metatrack hero">
+  <defs>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#00e5ff" stroke-opacity="0.16" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="fade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#050811"/>
+      <stop offset="1" stop-color="#050811" stop-opacity="0.2"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="360" fill="#050811"/>
+  <rect width="1200" height="360" fill="url(#grid)"/>
+  <g transform="translate(40 20) scale(0.62)">
+    <polygon points="256.0,71.7 415.6,163.8 415.6,348.2 256.0,440.3 96.4,348.2 96.4,163.8" fill="none" stroke="#00e5ff" stroke-width="16.0"/>
+    <polygon points="317.4,149.6 378.9,256.0 317.4,362.4 194.6,362.4 133.1,256.0 194.6,149.6" fill="none" stroke="#38bdf8"
+      stroke-width="8.8" stroke-dasharray="25.6 17.6"/>
+    <line x1="256.0" y1="256.0" x2="256.0" y2="133.1" stroke="#38bdf8" stroke-width="7.2" stroke-linecap="round"/><line x1="256.0" y1="256.0" x2="362.4" y2="194.6" stroke="#38bdf8" stroke-width="7.2" stroke-linecap="round"/><line x1="256.0" y1="256.0" x2="362.4" y2="317.4" stroke="#38bdf8" stroke-width="7.2" stroke-linecap="round"/><line x1="256.0" y1="256.0" x2="256.0" y2="378.9" stroke="#38bdf8" stroke-width="7.2" stroke-linecap="round"/><line x1="256.0" y1="256.0" x2="149.6" y2="317.4" stroke="#38bdf8" stroke-width="7.2" stroke-linecap="round"/><line x1="256.0" y1="256.0" x2="149.6" y2="194.6" stroke="#38bdf8" stroke-width="7.2" stroke-linecap="round"/>
+    <polygon points="256.0,220.2 287.0,238.1 287.0,273.9 256.0,291.8 225.0,273.9 225.0,238.1" fill="#00ff9d" stroke="#00e5ff" stroke-width="6.4"/>
+    <circle cx="256.0" cy="71.7" r="14.4" fill="#00e5ff"/><circle cx="415.6" cy="163.8" r="14.4" fill="#00e5ff"/><circle cx="415.6" cy="348.2" r="14.4" fill="#00e5ff"/><circle cx="256.0" cy="440.3" r="14.4" fill="#00e5ff"/><circle cx="96.4" cy="348.2" r="14.4" fill="#00e5ff"/><circle cx="96.4" cy="163.8" r="14.4" fill="#00e5ff"/>
+    </g>
+  <text x="430" y="150" fill="#f0f6fc" font-family="ui-monospace, monospace" font-size="72" font-weight="700" letter-spacing="6">metatrack</text>
+  <text x="430" y="210" fill="#00e5ff" font-family="ui-monospace, monospace" font-size="22" letter-spacing="3">CLI · TUI · GUI · WEB</text>
+  <text x="430" y="258" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="18">one snapshot · four surfaces · loopback by default</text>
+  <rect x="430" y="286" width="168" height="36" rx="6" fill="none" stroke="#00ff9d" stroke-width="2"/>
+  <text x="446" y="310" fill="#00ff9d" font-family="ui-monospace, monospace" font-size="16">v0.1.0  PASS</text>
+</svg>

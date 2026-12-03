@@ -1,0 +1,290 @@
+"""Tk desktop adapter. Uses BINDINGS and commands; no second binding table."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from metatrack.bindings import BINDINGS
+
+if TYPE_CHECKING:
+    from metatrack.store import Store
+
+
+def layout(snapshot: dict) -> dict:
+    title = snapshot.get("project") or "(no plan)"
+    rows = []
+    for agent in snapshot.get("agents", []):
+        name = agent.get("name") or agent.get("id", "")
+        last = agent.get("lastMsg") or ""
+        label = f"{name}  {last}".strip() if last else name
+        rows.append(
+            {
+                "id": agent["id"],
+                "state": agent.get("buildState", agent.get("state", "")),
+                "pct": agent.get("pct"),
+                "label": label,
+            }
+        )
+    return {"title": title, "rows": rows, "bindings": BINDINGS}
+
+
+def widget_commands(root) -> set[str]:
+    names: set[str] = set()
+
+    def walk(w) -> None:
+        cmd = getattr(w, "metatrack_cmd", None)
+        if cmd:
+            names.add(cmd)
+        for child in w.winfo_children():
+            walk(child)
+
+    walk(root)
+    return names
+
+
+def build_window(store: Store):
+    import tkinter as tk
+    from tkinter import messagebox, simpledialog
+
+    from metatrack import commands
+    from metatrack.clock import system_now
+
+    root = tk.Tk()
+    root.title("meta-track")
+
+    title_var = tk.StringVar()
+    tk.Label(root, textvariable=title_var, font=("", 14, "bold")).pack(
+        anchor="w", padx=8, pady=(8, 4)
+    )
+
+    list_frame = tk.Frame(root)
+    list_frame.pack(fill="both", expand=True, padx=8, pady=4)
+    agent_list = tk.Listbox(list_frame, height=12, exportselection=False)
+    agent_list.pack(side="left", fill="both", expand=True)
+    scroll = tk.Scrollbar(list_frame, command=agent_list.yview)
+    scroll.pack(side="right", fill="y")
+    agent_list.configure(yscrollcommand=scroll.set)
+
+    btn_frame = tk.Frame(root)
+    btn_frame.pack(fill="x", padx=8, pady=4)
+
+    def refresh_view() -> None:
+        snap = commands.snapshot(store, now=system_now())
+        spec = layout(snap)
+        title_var.set(spec["title"])
+        agent_list.delete(0, "end")
+        for row in spec["rows"]:
+            pct = row["pct"]
+            pct_s = "" if pct is None else f"{pct}%"
+            line = f"{row['id']}  {row['state']}  {pct_s}  {row['label']}".strip()
+            agent_list.insert("end", line)
+
+    def selected_agent_id() -> str | None:
+        sel = agent_list.curselection()
+        if not sel:
+            return None
+        snap = commands.snapshot(store, now=system_now())
+        agents = snap.get("agents", [])
+        idx = int(sel[0])
+        if idx < 0 or idx >= len(agents):
+            return None
+        return agents[idx]["id"]
+
+    def on_refresh() -> None:
+        refresh_view()
+
+    def on_quit(_event=None) -> None:
+        root.destroy()
+
+    def on_help() -> None:
+        lines = ["Keys:"]
+        for cmd_id, entry in BINDINGS.items():
+            keys = ", ".join(entry["tui"])
+            lines.append(f"  {keys}  {cmd_id}")
+        messagebox.showinfo("Help", "\n".join(lines))
+
+    def on_init() -> None:
+        name = simpledialog.askstring("Init project", "Project name:", parent=root)
+        if not name:
+            return
+        force = messagebox.askyesno("Init project", "Replace existing plan if present?")
+        try:
+            commands.init_project(store, name, force=force, now=system_now())
+            refresh_view()
+        except Exception as exc:
+            messagebox.showerror("Init", str(exc))
+
+    def on_event() -> None:
+        aid = selected_agent_id()
+        if not aid:
+            messagebox.showwarning("Event", "Select an agent first.")
+            return
+        state = simpledialog.askstring("Event", "State:", parent=root)
+        if not state:
+            return
+        pct_s = simpledialog.askstring("Event", "Pct (empty for default):", parent=root)
+        msg = simpledialog.askstring("Event", "Message:", parent=root) or ""
+        pct = None
+        if pct_s and pct_s.strip():
+            try:
+                pct = int(pct_s.strip())
+            except ValueError:
+                messagebox.showerror("Event", "Pct must be an integer.")
+                return
+        try:
+            commands.record_event(
+                store, aid, state, pct, msg, now=system_now()
+            )
+            refresh_view()
+        except Exception as exc:
+            messagebox.showerror("Event", str(exc))
+
+    def on_set() -> None:
+        aid = selected_agent_id()
+        if not aid:
+            messagebox.showwarning("Set task", "Select an agent first.")
+            return
+        state = simpledialog.askstring("Set task", "State:", parent=root)
+        if not state:
+            return
+        note = simpledialog.askstring("Set task", "Note:", parent=root) or ""
+        try:
+            commands.set_task(store, aid, state, note, now=system_now())
+            refresh_view()
+        except Exception as exc:
+            messagebox.showerror("Set task", str(exc))
+
+    def on_check() -> None:
+        name = simpledialog.askstring("Check", "Name:", parent=root)
+        if not name:
+            return
+        status = simpledialog.askstring("Check", "Status:", parent=root)
+        if not status:
+            return
+        detail = simpledialog.askstring("Check", "Detail:", parent=root) or ""
+        try:
+            commands.record_check(store, name, status, detail, now=system_now())
+            refresh_view()
+        except Exception as exc:
+            messagebox.showerror("Check", str(exc))
+
+    def on_phase() -> None:
+        pid = simpledialog.askstring("Phase", "Phase id:", parent=root)
+        if not pid:
+            return
+        status = simpledialog.askstring("Phase", "Status:", parent=root)
+        if not status:
+            return
+        try:
+            commands.set_phase(store, pid, status, now=system_now())
+            refresh_view()
+        except Exception as exc:
+            messagebox.showerror("Phase", str(exc))
+
+    def on_tokens() -> None:
+        aid = selected_agent_id()
+        if not aid:
+            messagebox.showwarning("Tokens", "Select an agent first.")
+            return
+        inp = simpledialog.askinteger("Tokens", "Input tokens:", parent=root)
+        if inp is None:
+            return
+        cache = simpledialog.askinteger("Tokens", "Cache read:", parent=root)
+        if cache is None:
+            return
+        out = simpledialog.askinteger("Tokens", "Output tokens:", parent=root)
+        if out is None:
+            return
+        ctx_s = simpledialog.askstring("Tokens", "Context used (optional):", parent=root)
+        model_name = simpledialog.askstring("Tokens", "Model:", parent=root) or ""
+        ctx = int(ctx_s) if ctx_s and ctx_s.strip() else None
+        try:
+            commands.record_tokens(
+                store, aid, inp, cache, out, ctx, model_name, now=system_now()
+            )
+            refresh_view()
+        except Exception as exc:
+            messagebox.showerror("Tokens", str(exc))
+
+    def on_import_tasks() -> None:
+        path = simpledialog.askstring("Import tasks", "Path to tasks JSON:", parent=root)
+        if not path:
+            return
+        try:
+            import json
+            from pathlib import Path
+
+            raw = json.loads(Path(path).read_text(encoding="utf-8"))
+            commands.import_tasks(store, raw, now=system_now())
+            refresh_view()
+        except Exception as exc:
+            messagebox.showerror("Import tasks", str(exc))
+
+    def on_manifest() -> None:
+        path = simpledialog.askstring("Manifest", "Path to manifest file:", parent=root)
+        if not path:
+            return
+        try:
+            from pathlib import Path
+
+            text = Path(path).read_text(encoding="utf-8")
+            commands.apply_manifest(store, text, phase_overrides={}, now=system_now())
+            refresh_view()
+        except Exception as exc:
+            messagebox.showerror("Manifest", str(exc))
+
+    def on_app() -> None:
+        url = simpledialog.askstring("App URL", "URL (- to clear):", parent=root)
+        if url is None:
+            return
+        label = simpledialog.askstring("App URL", "Label:", parent=root) or ""
+        try:
+            commands.set_app(store, url, label, now=system_now())
+            refresh_view()
+        except Exception as exc:
+            messagebox.showerror("App URL", str(exc))
+
+    handlers = {
+        "help": on_help,
+        "refresh": on_refresh,
+        "init": on_init,
+        "event": on_event,
+        "set": on_set,
+        "check": on_check,
+        "phase": on_phase,
+        "tokens": on_tokens,
+        "import_tasks": on_import_tasks,
+        "manifest": on_manifest,
+        "app": on_app,
+    }
+
+    for cmd_id, entry in BINDINGS.items():
+        gui = entry["gui"]
+        kind = gui["kind"]
+        name = gui["name"]
+        if kind == "button":
+            btn = tk.Button(btn_frame, text=name, command=handlers[name])
+            btn.pack(side="left", padx=2, pady=2)
+            btn.metatrack_cmd = name  # type: ignore[attr-defined]
+        elif kind == "accel":
+            root.bind(gui["accel"], on_quit)
+            root.metatrack_cmd = name  # type: ignore[attr-defined]
+
+    root._metatrack_refresh = refresh_view  # type: ignore[attr-defined]
+    refresh_view()
+    return root
+
+
+def run_gui(store: Store) -> None:
+    root = build_window(store)
+
+    def tick() -> None:
+        if not root.winfo_exists():
+            return
+        refresh = getattr(root, "_metatrack_refresh", None)
+        if refresh:
+            refresh()
+        root.after(1000, tick)
+
+    root.after(1000, tick)
+    root.mainloop()

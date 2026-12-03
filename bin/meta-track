@@ -1,0 +1,6 @@
+#!/bin/sh
+# Run meta-track from a source checkout. Honors PYTHON (default: python3).
+cd "$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)" || exit 2
+PYTHON="${PYTHON:-python3}"
+export PYTHONPATH="src${PYTHONPATH:+:$PYTHONPATH}"
+exec "$PYTHON" -m metatrack "$@"

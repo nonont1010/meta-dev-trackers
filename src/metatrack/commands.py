@@ -1,0 +1,336 @@
+"""Mutating and read commands. Every surface calls these, never Store directly."""
+
+from __future__ import annotations
+
+import os
+from datetime import datetime
+from pathlib import Path, PurePosixPath
+
+from metatrack import loc, model
+from metatrack.errors import InvalidTransition, NotFound, PathEscape, ValidationError
+from metatrack.store import Store, resolve_artifact
+
+_MEDIA_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp")
+
+
+def _validate_pct(pct: object) -> int | None:
+    if pct is None:
+        return None
+    if isinstance(pct, bool) or not isinstance(pct, int):
+        raise ValidationError("bad_pct", f"pct must be an int 0..100, got {pct!r}")
+    if pct < 0 or pct > 100:
+        raise ValidationError("bad_pct", f"pct out of range: {pct}")
+    return pct
+
+
+def init_project(store: Store, name: str, *, force: bool, now: datetime) -> dict:
+    if force:
+        plan = model.new_plan(name, now)
+        store.save_plan(plan)
+    else:
+        existing = store.load_plan()
+        if existing is None:
+            plan = model.new_plan(name, now)
+            store.save_plan(plan)
+        else:
+            plan = existing
+    snap = snapshot(store, now=now)
+    return {
+        "project": plan.get("project"),
+        "path": str(store.root / ".tracker" / "plan.json"),
+        "snapshotHash": snap["hash"],
+    }
+
+
+def record_event(store: Store, agent_id: str, state: str, pct: int | None, msg: str, *, now: datetime) -> dict:
+    model.validate_id(agent_id, field="agent")
+    if state not in model.EVENT_STATES:
+        raise ValidationError("bad_state", f"unknown event state {state!r}")
+
+    if state == "done":
+        stored_pct = 100
+    elif state == "start":
+        stored_pct = 0 if pct is None else _validate_pct(pct)
+    else:
+        stored_pct = _validate_pct(pct)
+
+    if msg is None:
+        msg = ""
+    truncated = False
+    if len(msg) > 2000:
+        msg = msg[:2000]
+        truncated = True
+
+    event = {"t": model.timestr(now), "agent": agent_id, "state": state, "pct": stored_pct, "msg": msg}
+    store.append_event(event)
+    snap = snapshot(store, now=now)
+    return {"event": event, "truncated": truncated, "snapshotHash": snap["hash"]}
+
+
+def set_task(store: Store, task_id: str, state: str, note: str, *, now: datetime) -> dict:
+    plan = store.load_plan()
+    if plan is None:
+        raise NotFound("no_plan", "no plan exists")
+    agents = plan.get("agents", []) or []
+    agent = next((a for a in agents if a.get("id") == task_id), None)
+    if agent is None:
+        raise NotFound("unknown_task", f"unknown task id {task_id!r}")
+
+    if state == "pending":
+        events = store.read_events(task_id)
+        derived = model.derive_agent(events)
+        if derived["state"] != "queued":
+            raise InvalidTransition("cannot_rewind", "cannot rewind a started task")
+        snap = snapshot(store, now=now)
+        return {"event": None, "snapshotHash": snap["hash"]}
+    if state == "running":
+        result = record_event(store, task_id, "start", 0, note or "", now=now)
+    elif state == "done":
+        result = record_event(store, task_id, "done", 100, note or "", now=now)
+    elif state == "failed":
+        result = record_event(store, task_id, "failed", None, note or "", now=now)
+    else:
+        raise ValidationError("bad_state", f"unknown set state {state!r}")
+
+    return {"event": result["event"], "snapshotHash": result["snapshotHash"]}
+
+
+def record_check(store: Store, name: str, status: str, detail: str, *, now: datetime) -> dict:
+    model.validate_id(name, field="name")
+    if status not in model.CHECK_STATUSES:
+        raise ValidationError("bad_status", f"unknown check status {status!r}")
+    check = {"name": name, "status": status, "detail": detail or "", "t": model.timestr(now)}
+    store.write_check(check)
+    snap = snapshot(store, now=now)
+    return {"check": check, "snapshotHash": snap["hash"]}
+
+
+def set_phase(store: Store, phase_id: str, status: str, *, now: datetime) -> dict:
+    plan = store.load_plan()
+    phases = (plan or {}).get("phases", []) or []
+    phase = next((p for p in phases if p.get("id") == phase_id), None)
+    if phase is None:
+        raise NotFound("unknown_phase", f"unknown phase {phase_id!r}")
+    if status not in model.PHASE_STATUSES:
+        raise ValidationError("bad_status", f"unknown phase status {status!r}")
+
+    if status == "active" and not phase.get("startedAt"):
+        phase["startedAt"] = model.timestr(now)
+    if status == "done":
+        if not phase.get("startedAt"):
+            phase["startedAt"] = model.timestr(now)
+        phase["endedAt"] = model.timestr(now)
+    phase["status"] = status
+
+    store.save_plan(plan)
+    snap = snapshot(store, now=now)
+    return {"phase": phase, "snapshotHash": snap["hash"]}
+
+
+def record_tokens(
+    store: Store,
+    agent_id: str,
+    input_tokens: int,
+    cache_read: int,
+    output_tokens: int,
+    context_used: int | None,
+    model_name: str,
+    *,
+    now: datetime,
+) -> dict:
+    model.validate_id(agent_id, field="agent")
+    for val in (input_tokens, cache_read, output_tokens):
+        if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+            raise ValidationError("bad_number", "token counts must be non-negative integers")
+    if context_used is not None and (isinstance(context_used, bool) or not isinstance(context_used, int) or context_used < 0):
+        raise ValidationError("bad_number", "contextUsed must be a non-negative integer")
+
+    ctx = context_used if context_used is not None else (input_tokens + cache_read)
+    sample = {
+        "agent": agent_id,
+        "input": input_tokens,
+        "cacheRead": cache_read,
+        "output": output_tokens,
+        "contextUsed": ctx,
+        "model": model_name or "",
+        "t": model.timestr(now),
+    }
+    store.write_tokens(sample)
+    snap = snapshot(store, now=now)
+    return {"sample": sample, "snapshotHash": snap["hash"]}
+
+
+def import_tasks(store: Store, raw: object, *, now: datetime) -> dict:
+    tasks = model.normalize_tasks(raw)
+    plan = store.load_plan()
+    if plan is None:
+        plan = model.new_plan("tasks", now)
+
+    plan.setdefault("agents", [])
+    existing_ids = {a.get("id") for a in plan["agents"]}
+    added = 0
+    for t in tasks:
+        if t["id"] in existing_ids:
+            continue
+        agent = {
+            "id": t["id"],
+            "name": t["title"] or t["id"],
+            "role": "task",
+            "model": t.get("model") or "",
+            "phase": "",
+            "wave": None,
+            "kind": "task",
+            "owns": [],
+            "desc": "",
+        }
+        plan["agents"].append(agent)
+        existing_ids.add(t["id"])
+        added += 1
+
+    store.save_plan(plan)
+    snap = snapshot(store, now=now)
+    return {"added": added, "snapshotHash": snap["hash"]}
+
+
+def set_app(store: Store, url: str, label: str, *, now: datetime) -> dict:
+    if label is None:
+        label = ""
+    if len(label) > 40:
+        raise ValidationError("bad_url", "label must be 40 characters or fewer")
+
+    plan = store.load_plan()
+    if plan is None:
+        plan = {
+            "project": "",
+            "tagline": "",
+            "startedAt": model.timestr(now),
+            "appUrl": "",
+            "appLabel": "",
+            "targets": [],
+            "phases": [],
+            "agents": [],
+        }
+
+    if url == "":
+        plan["appUrl"] = ""
+        plan["appLabel"] = label
+    else:
+        if model.safe_href(url) is None:
+            raise ValidationError("bad_url", f"url rejected: {url!r}")
+        plan["appUrl"] = url
+        plan["appLabel"] = label
+
+    store.save_plan(plan)
+    snap = snapshot(store, now=now)
+    return {"appUrl": plan["appUrl"], "appLabel": plan["appLabel"], "snapshotHash": snap["hash"]}
+
+
+def apply_manifest(
+    store: Store,
+    text: str,
+    *,
+    phase_overrides: dict[str, str],
+    now: datetime,
+    out_dir: str = "docs/swarm/prompts",
+) -> dict:
+    prior = store.load_plan()
+    plan, prompts = model.compile_manifest(
+        text, root=str(store.root), prior=prior, phase_overrides=phase_overrides or {}, now=now
+    )
+
+    out_rel = PurePosixPath(out_dir)
+    if out_rel.is_absolute() or ".." in out_rel.parts:
+        raise PathEscape("path_escape", f"out_dir escapes root: {out_dir!r}")
+
+    store.root.mkdir(parents=True, exist_ok=True)
+    root_real = store.root.resolve()
+    written = []
+    staged = []
+    for path, body in prompts:
+        filename = PurePosixPath(path).name
+        dest_rel = out_rel / filename
+        dest_abs = store.root / dest_rel
+        normalized = Path(os.path.normpath(str(dest_abs)))
+        try:
+            normalized.relative_to(root_real)
+        except ValueError:
+            raise PathEscape("path_escape", f"prompt path escapes root: {dest_rel}")
+        staged.append((dest_abs, body, dest_rel))
+
+    store.save_plan(plan)
+
+    for dest_abs, body, dest_rel in staged:
+        dest_abs.parent.mkdir(parents=True, exist_ok=True)
+        dest_abs.write_text(body, encoding="utf-8")
+        written.append(dest_rel.as_posix())
+
+    snap = snapshot(store, now=now)
+    return {"plan": plan, "prompts": written, "snapshotHash": snap["hash"]}
+
+
+def _list_media(root: Path, subdirs: list[str], exts: tuple[str, ...] | None) -> list[dict]:
+    items = []
+    for sub in subdirs:
+        base = root / sub
+        if not base.exists() or not base.is_dir():
+            continue
+        for p in base.rglob("*"):
+            try:
+                if not p.is_file():
+                    continue
+            except OSError:
+                continue
+            if exts is not None and p.suffix.lower() not in exts:
+                continue
+            try:
+                rel = p.relative_to(root).as_posix()
+            except ValueError:
+                continue
+            if resolve_artifact(root, rel) is None:
+                continue
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            items.append({"path": rel, "name": p.name, "size": st.st_size, "mtime": st.st_mtime})
+    items.sort(key=lambda x: x["mtime"], reverse=True)
+    return items[:100]
+
+
+def snapshot(store: Store, *, now: datetime) -> dict:
+    plan = store.load_plan()
+
+    ids = set(store.list_event_ids())
+    loc_by_id: dict[str, int] = {}
+    if plan:
+        for a in plan.get("agents", []) or []:
+            aid = a.get("id")
+            if aid:
+                ids.add(aid)
+                loc_by_id[aid] = loc.count_loc(store.root, a.get("owns") or [])
+
+    events_by_id = {aid: store.read_events(aid) for aid in ids}
+    checks = store.read_checks()
+    tokens = store.read_tokens()
+
+    gallery = _list_media(store.root, ["out/shots", "out/previews"], _MEDIA_EXTS)
+    artifacts = _list_media(store.root, ["dist"], None)
+
+    return model.reduce_snapshot(
+        plan,
+        events_by_id,
+        checks,
+        tokens,
+        now=now,
+        gallery=gallery,
+        artifacts=artifacts,
+        loc_by_id=loc_by_id,
+        root=str(store.root),
+    )
+
+
+def agent_events(store: Store, agent_id: str, *, limit: int = 2000) -> dict:
+    model.validate_id(agent_id, field="agent")
+    limit = max(1, min(2000, limit))
+    events = store.read_events(agent_id)
+    return {"id": agent_id, "events": events[-limit:]}

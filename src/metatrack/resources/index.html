@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>metatrack</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 1.25rem;
+    background: #0a0c0f;
+    color: #f0f0f0;
+    font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    font-size: 14px;
+  }
+  header {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+    border-bottom: 2px solid #2a2f36;
+    padding-bottom: 0.5rem;
+    margin-bottom: 1rem;
+  }
+  h1#project { margin: 0; font-size: 1.4rem; color: #ffffff; }
+  #tagline { color: #9aa4af; }
+  #appLink {
+    margin-left: auto;
+    color: #5fd0ff;
+    text-decoration: none;
+    border: 1px solid #2a2f36;
+    padding: 0.2rem 0.6rem;
+    border-radius: 4px;
+  }
+  #appLink:hover { border-color: #5fd0ff; }
+  h2 { font-size: 1rem; color: #c9d1d9; border-bottom: 1px solid #2a2f36; padding-bottom: 0.25rem; }
+  section { margin-bottom: 1.5rem; }
+  #phases { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .phase {
+    padding: 0.2rem 0.6rem;
+    border-radius: 4px;
+    border: 1px solid #2a2f36;
+    background: #12151a;
+  }
+  .phase-active { border-color: #ffb300; color: #ffb300; }
+  .phase-done { border-color: #3fb950; color: #3fb950; }
+  table#agents { width: 100%; border-collapse: collapse; }
+  table#agents td, table#agents th {
+    text-align: left;
+    padding: 0.25rem 0.5rem;
+    border-bottom: 1px solid #1c2127;
+  }
+  .state-running { color: #ffb300; }
+  .state-done { color: #3fb950; }
+  .state-blocked { color: #d29922; }
+  .state-failed { color: #f85149; }
+  .state-queued { color: #8b949e; }
+  ul#checks, ul#feed { list-style: none; margin: 0; padding: 0; }
+  ul#checks li, ul#feed li {
+    padding: 0.2rem 0;
+    border-bottom: 1px solid #1c2127;
+  }
+  .check-pass { color: #3fb950; }
+  .check-fail { color: #f85149; }
+  .check-running { color: #ffb300; }
+  .check-skip { color: #8b949e; }
+  #tokenTotals { color: #c9d1d9; }
+  #gallery { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  #gallery img {
+    max-width: 180px;
+    max-height: 120px;
+    border: 1px solid #2a2f36;
+    border-radius: 4px;
+    object-fit: cover;
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="project">metatrack</h1>
+  <div id="tagline"></div>
+  <a id="appLink" href="#" target="_blank" rel="noopener noreferrer" style="display:none"></a>
+</header>
+
+<section>
+  <h2>Phases</h2>
+  <div id="phases"></div>
+</section>
+
+<section>
+  <h2>Agents</h2>
+  <table id="agents">
+    <thead><tr><th>id</th><th>name</th><th>state</th><th>pct</th><th>last</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Checks</h2>
+  <ul id="checks"></ul>
+</section>
+
+<section>
+  <h2>Tokens</h2>
+  <div id="tokenTotals"></div>
+</section>
+
+<section>
+  <h2>Gallery</h2>
+  <div id="gallery"></div>
+</section>
+
+<section>
+  <h2>Feed</h2>
+  <ul id="feed"></ul>
+</section>
+
+<script>
+function safeHref(url) {
+  if (typeof url !== "string") return "";
+  if (url.startsWith("https://") || url.startsWith("http://") || (url.startsWith("/") && !url.startsWith("//"))) return url;
+  return "";
+}
+
+function setText(id, text) {
+  var el = document.getElementById(id);
+  if (el) el.textContent = text;
+}
+
+function clear(el) {
+  while (el.firstChild) el.removeChild(el.firstChild);
+}
+
+function render(snap) {
+  if (!snap || typeof snap !== "object") return;
+
+  setText("project", snap.project || "metatrack");
+  setText("tagline", snap.tagline || "");
+
+  var link = document.getElementById("appLink");
+  var href = safeHref(snap.appUrl || "");
+  if (href) {
+    link.href = href;
+    link.textContent = snap.appLabel || href;
+    link.style.display = "";
+  } else {
+    link.removeAttribute("href");
+    link.style.display = "none";
+  }
+
+  var phasesEl = document.getElementById("phases");
+  clear(phasesEl);
+  (snap.phases || []).forEach(function (p) {
+    var div = document.createElement("div");
+    div.className = "phase phase-" + p.status;
+    div.textContent = p.id + ": " + p.status;
+    phasesEl.appendChild(div);
+  });
+
+  var tbody = document.querySelector("#agents tbody");
+  clear(tbody);
+  (snap.agents || []).forEach(function (a) {
+    var tr = document.createElement("tr");
+    tr.className = "state-" + a.state;
+    [a.id, a.name, a.state, a.pct == null ? "" : a.pct + "%", a.lastMsg || ""].forEach(function (c) {
+      var td = document.createElement("td");
+      td.textContent = c;
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+
+  var checksEl = document.getElementById("checks");
+  clear(checksEl);
+  (snap.checks || []).forEach(function (c) {
+    var li = document.createElement("li");
+    li.className = "check-" + c.status;
+    li.textContent = c.name + ": " + c.status + (c.detail ? " - " + c.detail : "");
+    checksEl.appendChild(li);
+  });
+
+  var totals = (snap.tokenSummary && snap.tokenSummary.totals) || {};
+  setText(
+    "tokenTotals",
+    "input " + (totals.input || 0) +
+      "  cacheRead " + (totals.cacheRead || 0) +
+      "  output " + (totals.output || 0) +
+      "  cost $" + (totals.estCostUsd || 0)
+  );
+
+  var galleryEl = document.getElementById("gallery");
+  clear(galleryEl);
+  (snap.gallery || []).forEach(function (g) {
+    var img = document.createElement("img");
+    img.src = "/files/" + g.path;
+    img.alt = g.name || g.path;
+    galleryEl.appendChild(img);
+  });
+
+  var feedEl = document.getElementById("feed");
+  clear(feedEl);
+  (snap.feed || []).forEach(function (e) {
+    var li = document.createElement("li");
+    li.textContent = (e.t || "") + "  " + (e.agent || "") + "  " + (e.state || "") + "  " + (e.msg || "");
+    feedEl.appendChild(li);
+  });
+}
+
+function connectStream() {
+  var es = new EventSource("/api/stream");
+  es.addEventListener("state", function (ev) {
+    try {
+      render(JSON.parse(ev.data));
+    } catch (err) {
+      /* ignore a malformed frame; the next one will arrive */
+    }
+  });
+}
+
+fetch("/api/state")
+  .then(function (r) { return r.json(); })
+  .then(render)
+  .catch(function () { /* first paint will arrive via the stream */ });
+
+connectStream();
+</script>
+</body>
+</html>

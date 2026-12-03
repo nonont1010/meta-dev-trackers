@@ -1,0 +1,394 @@
+"""CLI adapter: argv parsing and dispatch to commands."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+from metatrack import commands
+from metatrack.clock import system_now
+from metatrack.errors import (
+    CorruptPlan,
+    InvalidTransition,
+    LockTimeout,
+    NotFound,
+    PathEscape,
+    StorageError,
+    TrackerError,
+    ValidationError,
+)
+from metatrack.store import Store
+
+PROG = "meta-track"
+
+_SUBCOMMAND_WORDS = frozenset(
+    {
+        "init",
+        "event",
+        "set",
+        "check",
+        "phase",
+        "tokens",
+        "show",
+        "import-tasks",
+        "plan",
+        "serve",
+        "tui",
+        "gui",
+        "events",
+        "app",
+        "--init",
+        "--check",
+        "--phase",
+        "--tokens",
+    }
+)
+
+_ALIASES = {
+    "--init": "init",
+    "--check": "check",
+    "--phase": "phase",
+    "--tokens": "tokens",
+}
+
+_DEFAULT_SERVE_HOST = "127.0.0.1"
+_DEFAULT_SERVE_PORT = 4780
+
+_HELP = f"""usage: {PROG} [--root DIR] [--json] <command> ...
+
+Unified build/swarm tracker CLI. Persistence lives under <root>/.tracker/.
+
+Global options (before or after the subcommand):
+  --root DIR   project root (else $TRACKER_ROOT, else cwd)
+  --json       print the command result as JSON on stdout
+  -h, --help   show this help and exit
+
+Commands:
+  init [NAME] [--force]
+  event AGENT STATE [PCT] MSG...
+  set ID pending|running|done|failed [NOTE...]
+  check NAME pass|fail|running|skip [DETAIL...]
+  phase ID pending|active|done
+  tokens AGENT INPUT CACHE_READ OUTPUT [CONTEXT_USED] [MODEL]
+  show
+  events AGENT
+  import-tasks FILE
+  plan --manifest FILE [--out REL] [--phase id=status,...]
+  app URL [LABEL]          URL '-' clears appUrl
+  serve [--host HOST] [--port PORT]
+  tui, gui
+
+Gantt-style aliases: --init, --check, --phase, --tokens.
+Agent shorthand: {PROG} AGENT STATE [PCT] MSG... (not when AGENT is a command word).
+
+serve defaults to {_DEFAULT_SERVE_HOST}:{_DEFAULT_SERVE_PORT}. There is no auth.
+"""
+
+
+def parse_serve_bind(args: list[str]) -> tuple[str, int]:
+    """Parse serve bind flags without starting a listener (TC-S01)."""
+    host = _DEFAULT_SERVE_HOST
+    port = _DEFAULT_SERVE_PORT
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        if tok == "--host" and i + 1 < len(args):
+            host = args[i + 1]
+            i += 2
+            continue
+        if tok == "--port" and i + 1 < len(args):
+            port = int(args[i + 1])
+            i += 2
+            continue
+        if tok.startswith("--host="):
+            host = tok.split("=", 1)[1]
+            i += 1
+            continue
+        if tok.startswith("--port="):
+            port = int(tok.split("=", 1)[1])
+            i += 1
+            continue
+        i += 1
+    return host, port
+
+
+def _strip_globals(argv: list[str]) -> tuple[Path | None, bool, list[str]]:
+    root: Path | None = None
+    use_json = False
+    rest: list[str] = []
+    i = 0
+    while i < len(argv):
+        tok = argv[i]
+        if tok in ("-h", "--help"):
+            rest.append(tok)
+            i += 1
+            continue
+        if tok == "--root":
+            if i + 1 >= len(argv):
+                raise ValidationError("bad_id", "missing value for --root")
+            root = Path(argv[i + 1])
+            i += 2
+            continue
+        if tok.startswith("--root="):
+            root = Path(tok.split("=", 1)[1])
+            i += 1
+            continue
+        if tok == "--json":
+            use_json = True
+            i += 1
+            continue
+        rest.append(tok)
+        i += 1
+    return root, use_json, rest
+
+
+def _resolve_root(explicit: Path | None) -> Path:
+    if explicit is not None:
+        return explicit
+    env = os.environ.get("TRACKER_ROOT")
+    if env:
+        return Path(env)
+    return Path.cwd()
+
+
+def _exit_code(exc: TrackerError) -> int:
+    if isinstance(exc, (ValidationError, NotFound, InvalidTransition)):
+        return 1
+    if isinstance(exc, (CorruptPlan, LockTimeout, StorageError, PathEscape)):
+        return 2
+    return 1
+
+
+def _emit_error(exc: TrackerError) -> None:
+    print(f"{PROG}: {exc.code}: {exc.message}", file=sys.stderr)
+
+
+def _emit_result(result: object, *, use_json: bool) -> None:
+    if use_json:
+        print(json.dumps(result, separators=(",", ":"), sort_keys=True))
+    elif isinstance(result, dict) and "agents" in result:
+        for agent in result["agents"]:
+            print(
+                f"{agent['id']} {agent['buildState']} {agent['name']} {agent.get('lastMsg', '')}"
+            )
+
+
+def _is_int(token: str) -> bool:
+    if not token or (token[0] == "-" and len(token) == 1):
+        return False
+    try:
+        int(token)
+        return True
+    except ValueError:
+        return False
+
+
+def _parse_event_tail(tokens: list[str]) -> tuple[str, str, int | None, str]:
+    if len(tokens) < 2:
+        raise ValidationError("bad_state", "event requires AGENT STATE [PCT] MSG...")
+    agent, state = tokens[0], tokens[1]
+    tail = tokens[2:]
+    pct: int | None = None
+    if tail and _is_int(tail[0]):
+        pct = int(tail[0])
+        tail = tail[1:]
+    msg = " ".join(tail)
+    return agent, state, pct, msg
+
+
+def _pop_flag(args: list[str], name: str) -> bool:
+    if name in args:
+        args.remove(name)
+        return True
+    return False
+
+
+def _take_opt(args: list[str], flag: str) -> str | None:
+    for i, tok in enumerate(args):
+        if tok == flag and i + 1 < len(args):
+            val = args[i + 1]
+            del args[i : i + 2]
+            return val
+        if tok.startswith(f"{flag}="):
+            val = tok.split("=", 1)[1]
+            del args[i]
+            return val
+    return None
+
+
+def _parse_phase_overrides(raw: str | None) -> dict[str, str]:
+    if not raw:
+        return {}
+    out: dict[str, str] = {}
+    for part in raw.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "=" not in part:
+            raise ValidationError("bad_status", f"bad --phase entry {part!r}")
+        pid, status = part.split("=", 1)
+        out[pid.strip()] = status.strip()
+    return out
+
+
+def _dispatch(store: Store, use_json: bool, rest: list[str]) -> int:
+    if not rest:
+        raise ValidationError("bad_state", "missing command")
+
+    head = rest[0]
+    if head in ("-h", "--help"):
+        print(_HELP, end="")
+        return 0
+
+    if head in _SUBCOMMAND_WORDS:
+        cmd = _ALIASES.get(head, head)
+        args = rest[1:]
+    else:
+        cmd = "event"
+        args = rest
+
+    now = system_now()
+
+    try:
+        if cmd == "init":
+            force = _pop_flag(args, "--force")
+            name = args[0] if args else ""
+            result = commands.init_project(store, name, force=force, now=now)
+
+        elif cmd == "event":
+            agent, state, pct, msg = _parse_event_tail(args)
+            result = commands.record_event(store, agent, state, pct, msg, now=now)
+
+        elif cmd == "set":
+            if len(args) < 2:
+                raise ValidationError("bad_state", "set requires ID and state")
+            task_id, state = args[0], args[1]
+            note = " ".join(args[2:])
+            result = commands.set_task(store, task_id, state, note, now=now)
+
+        elif cmd == "check":
+            if len(args) < 2:
+                raise ValidationError("bad_status", "check requires NAME and status")
+            name, status = args[0], args[1]
+            detail = " ".join(args[2:])
+            result = commands.record_check(store, name, status, detail, now=now)
+
+        elif cmd == "phase":
+            if len(args) < 2:
+                raise ValidationError("bad_status", "phase requires ID and status")
+            phase_id, status = args[0], args[1]
+            result = commands.set_phase(store, phase_id, status, now=now)
+
+        elif cmd == "tokens":
+            if len(args) < 4:
+                raise ValidationError("bad_number", "tokens requires AGENT INPUT CACHE_READ OUTPUT")
+            agent = args[0]
+            input_t, cache, output = int(args[1]), int(args[2]), int(args[3])
+            rest_tok = args[4:]
+            context: int | None = None
+            model_name = ""
+            if rest_tok:
+                if _is_int(rest_tok[0]):
+                    context = int(rest_tok[0])
+                    model_name = rest_tok[1] if len(rest_tok) > 1 else ""
+                else:
+                    model_name = rest_tok[0]
+            result = commands.record_tokens(
+                store,
+                agent,
+                input_t,
+                cache,
+                output,
+                context,
+                model_name,
+                now=now,
+            )
+
+        elif cmd == "show":
+            result = commands.snapshot(store, now=now)
+            _emit_result(result, use_json=use_json)
+            return 0
+
+        elif cmd == "events":
+            if not args:
+                raise ValidationError("bad_id", "events requires AGENT")
+            result = commands.agent_events(store, args[0])
+
+        elif cmd == "import-tasks":
+            if not args:
+                raise ValidationError("empty_tasks", "import-tasks requires FILE")
+            path = Path(args[0])
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            result = commands.import_tasks(store, raw, now=now)
+
+        elif cmd == "plan":
+            manifest_path = _take_opt(args, "--manifest")
+            if manifest_path is None:
+                raise ValidationError("bad_manifest", "plan requires --manifest FILE")
+            out_dir = _take_opt(args, "--out") or "docs/swarm/prompts"
+            phase_raw = _take_opt(args, "--phase")
+            if args:
+                raise ValidationError("bad_manifest", f"unexpected arguments: {' '.join(args)}")
+            text = Path(manifest_path).read_text(encoding="utf-8")
+            overrides = _parse_phase_overrides(phase_raw)
+            result = commands.apply_manifest(
+                store, text, phase_overrides=overrides, now=now, out_dir=out_dir
+            )
+
+        elif cmd == "app":
+            if not args:
+                raise ValidationError("bad_url", "app requires URL")
+            url = args[0]
+            if url == "-":
+                url = ""
+            label = " ".join(args[1:])
+            result = commands.set_app(store, url, label, now=now)
+
+        elif cmd == "serve":
+            host, port = parse_serve_bind(args)
+            from metatrack.web import serve as web_serve
+
+            web_serve(store, host, port)
+            return 0
+
+        elif cmd == "tui":
+            from metatrack.tui import run_tui
+
+            run_tui(store)
+            return 0
+
+        elif cmd == "gui":
+            from metatrack.gui import run_gui
+
+            run_gui(store)
+            return 0
+
+        else:
+            raise ValidationError("bad_state", f"unknown command {cmd!r}")
+
+        if use_json:
+            print(json.dumps(result, separators=(",", ":"), sort_keys=True))
+        return 0
+
+    except TrackerError as exc:
+        _emit_error(exc)
+        return _exit_code(exc)
+
+
+def main(argv: list[str] | None = None) -> int:
+    if argv is None:
+        argv = sys.argv[1:]
+    try:
+        explicit_root, use_json, rest = _strip_globals(argv)
+    except TrackerError as exc:
+        _emit_error(exc)
+        return _exit_code(exc)
+
+    if not rest or all(tok in ("-h", "--help") for tok in rest):
+        print(_HELP, end="")
+        return 0
+
+    store = Store(_resolve_root(explicit_root))
+    return _dispatch(store, use_json, rest)
