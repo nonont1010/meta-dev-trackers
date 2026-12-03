@@ -19,7 +19,7 @@ When `scripts/verify.sh` prints `FAIL`, open the `fail.txt` it names. That file 
 
 **Why does `set` reject an id that `event` accepts?** `set` is the build-tracker command. Unknown task ids were a hard error there. `event` is the swarm command and allows an unplanned agent.
 
-**Where is the sound studio?** Specified in `spec/03-unified-tracker/08-studio-book-sidekick.md` and not implemented in 0.1.0. The same file describes the project book and sidekick comments.
+**Where is the sound studio?** On the web page, and in `meta-track preset`. Playback waits for a click and stays silent when reduced motion is set. The TUI and GUI show the mix line and can list presets. They do not open an audio device.
 
 **Can I point `serve --help` at the help text?** No. Help is `meta-track --help`. `serve --help` is treated as a serve request.
 

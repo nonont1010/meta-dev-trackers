@@ -112,6 +112,34 @@
 </section>
 
 <section>
+  <h2>Lanes</h2>
+  <div id="lanes"></div>
+</section>
+
+<section>
+  <h2>Studio</h2>
+  <div id="mix"></div>
+  <button type="button" id="play">Play</button>
+  <ul id="presets"></ul>
+</section>
+
+<section>
+  <h2>Book</h2>
+  <ul id="book"></ul>
+  <pre id="doc"></pre>
+</section>
+
+<section>
+  <h2>Tell the agents</h2>
+  <form id="tell-the-agents">
+    <textarea name="text" rows="3" maxlength="2000"></textarea>
+    <input name="target" placeholder="css selector">
+    <button type="submit">Send</button>
+  </form>
+  <ul id="feedback"></ul>
+</section>
+
+<section>
   <h2>Feed</h2>
   <ul id="feed"></ul>
 </section>
@@ -205,6 +233,56 @@ function render(snap) {
     li.textContent = (e.t || "") + "  " + (e.agent || "") + "  " + (e.state || "") + "  " + (e.msg || "");
     feedEl.appendChild(li);
   });
+
+  var lanesEl = document.getElementById("lanes");
+  clear(lanesEl);
+  lanesOf(snap).forEach(function (lane) {
+    var row = document.createElement("div");
+    var names = (lane.agents || []).map(function (a) {
+      return a.id + " " + (a.state || "") + " " + (a.pct == null ? "" : a.pct);
+    }).join(", ");
+    row.textContent = lane.id + " [" + (lane.status || "") + "] " + names;
+    lanesEl.appendChild(row);
+  });
+
+  var mix = (snap.studio && snap.studio.mix) || {};
+  setText("mix", "melody " + (mix.melody == null ? "" : mix.melody) + " drone " + (mix.drone == null ? "" : mix.drone) + " tempo " + (mix.tempo == null ? "" : mix.tempo));
+  if (window.metatrackStudio) {
+    window.metatrackStudio.failedCount = (snap.counts && snap.counts.failed) || 0;
+  }
+
+  var feedbackEl = document.getElementById("feedback");
+  clear(feedbackEl);
+  (snap.feedback || []).forEach(function (item) {
+    var li = document.createElement("li");
+    li.textContent = (item.status || "") + " " + (item.text || "");
+    feedbackEl.appendChild(li);
+  });
+}
+
+function lanesOf(snap) {
+  var rows = [];
+  var byId = {};
+  (snap.phases || []).forEach(function (phase) {
+    if (!phase || !phase.id || byId[phase.id]) return;
+    var row = { id: phase.id, status: phase.status || "", agents: [] };
+    byId[phase.id] = row;
+    rows.push(row);
+  });
+  var unassigned = [];
+  (snap.agents || []).forEach(function (agent) {
+    var entry = { id: agent.id, state: agent.state, pct: agent.pct };
+    var phase = agent.phase || "";
+    if (!phase) unassigned.push(entry);
+    else if (byId[phase]) byId[phase].agents.push(entry);
+    else {
+      var extra = { id: phase, status: "", agents: [entry] };
+      byId[phase] = extra;
+      rows.push(extra);
+    }
+  });
+  if (unassigned.length) rows.push({ id: "unassigned", status: "", agents: unassigned });
+  return rows;
 }
 
 function connectStream() {
@@ -224,6 +302,55 @@ fetch("/api/state")
   .catch(function () { /* first paint will arrive via the stream */ });
 
 connectStream();
+
+document.getElementById("play").addEventListener("click", function () {
+  var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (window.metatrackStudio) window.metatrackStudio.play(reduced);
+});
+
+function loadBook() {
+  fetch("/api/docs").then(function (r) { return r.json(); }).then(function (data) {
+    var list = document.getElementById("book");
+    clear(list);
+    (data.docs || []).forEach(function (doc) {
+      var li = document.createElement("li");
+      var button = document.createElement("button");
+      button.type = "button";
+      button.textContent = doc.path;
+      button.addEventListener("click", function () {
+        fetch("/api/docs/" + doc.path.split("/").map(encodeURIComponent).join("/"))
+          .then(function (r) { return r.json(); })
+          .then(function (body) {
+            document.getElementById("doc").textContent = body.content || "";
+          });
+      });
+      li.appendChild(button);
+      list.appendChild(li);
+    });
+  }).catch(function () {});
+}
+
+function loadPresets() {
+  fetch("/api/sound-presets").then(function (r) { return r.json(); }).then(function (data) {
+    var list = document.getElementById("presets");
+    clear(list);
+    (data.episodes || []).forEach(function (ep) {
+      var li = document.createElement("li");
+      li.textContent = "episode " + ep.id + " " + ep.scale;
+      list.appendChild(li);
+    });
+    (data.presets || []).forEach(function (preset) {
+      var li = document.createElement("li");
+      li.textContent = preset.name;
+      list.appendChild(li);
+    });
+  }).catch(function () {});
+}
+
+loadBook();
+loadPresets();
 </script>
+<script src="/studio.js"></script>
+<script src="/sidekick.js"></script>
 </body>
 </html>

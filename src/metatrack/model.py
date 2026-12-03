@@ -301,6 +301,8 @@ def reduce_snapshot(
     artifacts: list[dict],
     loc_by_id: dict[str, int],
     root: str,
+    feedback: list | None = None,
+    studio: dict | None = None,
 ) -> dict:
     has_plan = plan is not None
     plan = plan or {}
@@ -410,9 +412,65 @@ def reduce_snapshot(
         "tokenSummary": token_summary(agents),
         "hasPlan": has_plan,
         "root": root,
+        "feedback": [] if feedback is None else feedback,
+        "studio": studio
+        if studio is not None
+        else {
+            "mix": {
+                "melody": 0.0,
+                "bubbles": 0.0,
+                "magnetosphere": 0.15,
+                "drone": 0.0,
+                "tempo": 48,
+            },
+            "presetCount": 0,
+        },
     }
     snapshot["hash"] = canonical_hash(snapshot)
     return snapshot
+
+
+def lanes(snapshot: dict) -> list[dict]:
+    """Group agents into phase rows. Agents with no phase land in `unassigned`."""
+    phases = snapshot.get("phases") or []
+    agents = snapshot.get("agents") or []
+    rows: list[dict] = []
+    seen: set[str] = set()
+    for phase in phases:
+        if not isinstance(phase, dict):
+            continue
+        pid = phase.get("id") or ""
+        if not pid or pid in seen:
+            continue
+        seen.add(pid)
+        rows.append(
+            {
+                "id": pid,
+                "name": phase.get("name") or pid,
+                "status": phase.get("status") or "",
+                "agents": [],
+            }
+        )
+    by_id = {row["id"]: row for row in rows}
+    unassigned: list[dict] = []
+    extras: dict[str, list[dict]] = {}
+    for agent in agents:
+        if not isinstance(agent, dict):
+            continue
+        entry = {"id": agent.get("id"), "state": agent.get("state"), "pct": agent.get("pct")}
+        phase = agent.get("phase") or ""
+        if not phase:
+            unassigned.append(entry)
+            continue
+        if phase in by_id:
+            by_id[phase]["agents"].append(entry)
+        else:
+            extras.setdefault(phase, []).append(entry)
+    for pid, members in extras.items():
+        rows.append({"id": pid, "name": pid, "status": "", "agents": members})
+    if unassigned:
+        rows.append({"id": "unassigned", "name": "unassigned", "status": "", "agents": unassigned})
+    return rows
 
 
 def canonical_hash(snapshot: dict) -> str:

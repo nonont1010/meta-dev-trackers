@@ -39,6 +39,9 @@ _SUBCOMMAND_WORDS = frozenset(
         "gui",
         "events",
         "app",
+        "docs",
+        "preset",
+        "feedback",
         "--init",
         "--check",
         "--phase",
@@ -77,6 +80,13 @@ Commands:
   import-tasks FILE
   plan --manifest FILE [--out REL] [--phase id=status,...]
   app URL [LABEL]          URL '-' clears appUrl
+  docs [REL]
+  preset list
+  preset save --name NAME --episode ID [--scale ID]
+  preset delete NAME
+  feedback [--status open|ack]
+  feedback add TEXT [--target SEL]
+  feedback ack ID
   serve [--host HOST] [--port PORT]
   tui, gui
 
@@ -168,11 +178,32 @@ def _emit_error(exc: TrackerError) -> None:
 def _emit_result(result: object, *, use_json: bool) -> None:
     if use_json:
         print(json.dumps(result, separators=(",", ":"), sort_keys=True))
-    elif isinstance(result, dict) and "agents" in result:
+        return
+    if not isinstance(result, dict):
+        return
+    if "agents" in result:
         for agent in result["agents"]:
             print(
                 f"{agent['id']} {agent['buildState']} {agent['name']} {agent.get('lastMsg', '')}"
             )
+        return
+    if "content" in result:
+        text = result["content"]
+        print(text, end="" if text.endswith("\n") else "\n")
+        return
+    if "docs" in result:
+        for row in result["docs"]:
+            print(f"{row['path']} {row['title']}")
+        return
+    if "episodes" in result and "presets" in result:
+        for row in result["presets"]:
+            print(row.get("name", ""))
+        for row in result["episodes"]:
+            print(f"episode {row['id']} {row['scale']}")
+        return
+    if "feedback" in result and isinstance(result["feedback"], list):
+        for row in result["feedback"]:
+            print(f"{row.get('id', '')} {row.get('status', '')} {row.get('text', '')}")
 
 
 def _is_int(token: str) -> bool:
@@ -345,6 +376,60 @@ def _dispatch(store: Store, use_json: bool, rest: list[str]) -> int:
                 url = ""
             label = " ".join(args[1:])
             result = commands.set_app(store, url, label, now=now)
+
+        elif cmd == "docs":
+            if args:
+                result = commands.read_doc(store, args[0])
+            else:
+                result = commands.list_docs(store)
+            _emit_result(result, use_json=use_json)
+            return 0
+
+        elif cmd == "preset":
+            action = args[0] if args else "list"
+            if action == "list":
+                result = commands.list_presets(store)
+            elif action == "save":
+                rest = args[1:]
+                name = _take_opt(rest, "--name")
+                episode = _take_opt(rest, "--episode")
+                scale = _take_opt(rest, "--scale")
+                preset = {"name": name, "episode": episode}
+                if scale:
+                    preset["scale"] = scale
+                result = commands.save_preset(store, preset, now=now)
+            elif action == "delete":
+                if len(args) < 2:
+                    raise ValidationError("bad_preset", "preset delete requires NAME")
+                result = commands.delete_preset(store, " ".join(args[1:]), now=now)
+            else:
+                raise ValidationError("bad_preset", f"unknown preset command {action!r}")
+            _emit_result(result, use_json=use_json)
+            return 0
+
+        elif cmd == "feedback":
+            if args and args[0] == "ack":
+                if len(args) < 2:
+                    raise NotFound("unknown_feedback", "feedback ack requires ID")
+                result = commands.ack_feedback(store, args[1], now=now)
+            elif args and args[0] == "add":
+                rest = args[1:]
+                target = _take_opt(rest, "--target") or ""
+                text = " ".join(rest)
+                result = commands.add_feedback(
+                    store, text, target=target, surface="cli", viewport="", now=now
+                )
+            else:
+                status = "open"
+                if args and args[0] == "--status":
+                    if len(args) < 2 or args[1] not in ("open", "ack"):
+                        raise ValidationError("bad_status", "status must be open or ack")
+                    status = args[1]
+                elif args:
+                    raise ValidationError("bad_status", f"unknown feedback command {args[0]!r}")
+                result = commands.list_feedback(store, status=status)
+            _emit_result(result, use_json=use_json)
+            return 0
 
         elif cmd == "serve":
             host, port = parse_serve_bind(args)

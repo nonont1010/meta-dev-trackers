@@ -10,14 +10,30 @@
   </defs>
   <rect width="1200" height="360" fill="#050811"/>
   <rect width="1200" height="360" fill="url(#grid)"/>
-  <g transform="translate(40 20) scale(0.62)">
-    <polygon points="256.0,71.7 415.6,163.8 415.6,348.2 256.0,440.3 96.4,348.2 96.4,163.8" fill="none" stroke="#00e5ff" stroke-width="16.0"/>
-    <polygon points="317.4,149.6 378.9,256.0 317.4,362.4 194.6,362.4 133.1,256.0 194.6,149.6" fill="none" stroke="#38bdf8"
-      stroke-width="8.8" stroke-dasharray="25.6 17.6"/>
-    <line x1="256.0" y1="256.0" x2="256.0" y2="133.1" stroke="#38bdf8" stroke-width="7.2" stroke-linecap="round"/><line x1="256.0" y1="256.0" x2="362.4" y2="194.6" stroke="#38bdf8" stroke-width="7.2" stroke-linecap="round"/><line x1="256.0" y1="256.0" x2="362.4" y2="317.4" stroke="#38bdf8" stroke-width="7.2" stroke-linecap="round"/><line x1="256.0" y1="256.0" x2="256.0" y2="378.9" stroke="#38bdf8" stroke-width="7.2" stroke-linecap="round"/><line x1="256.0" y1="256.0" x2="149.6" y2="317.4" stroke="#38bdf8" stroke-width="7.2" stroke-linecap="round"/><line x1="256.0" y1="256.0" x2="149.6" y2="194.6" stroke="#38bdf8" stroke-width="7.2" stroke-linecap="round"/>
-    <polygon points="256.0,220.2 287.0,238.1 287.0,273.9 256.0,291.8 225.0,273.9 225.0,238.1" fill="#00ff9d" stroke="#00e5ff" stroke-width="6.4"/>
-    <circle cx="256.0" cy="71.7" r="14.4" fill="#00e5ff"/><circle cx="415.6" cy="163.8" r="14.4" fill="#00e5ff"/><circle cx="415.6" cy="348.2" r="14.4" fill="#00e5ff"/><circle cx="256.0" cy="440.3" r="14.4" fill="#00e5ff"/><circle cx="96.4" cy="348.2" r="14.4" fill="#00e5ff"/><circle cx="96.4" cy="163.8" r="14.4" fill="#00e5ff"/>
-    </g>
+  <g transform="translate(40 20) scale(0.62)"><rect x="117.1" y="61.4" width="16.0" height="389.1" rx="8.0" fill="#00e5ff"/>
+<rect x="235.5" y="61.4" width="16.0" height="389.1" rx="8.0" fill="#00e5ff"/>
+<rect x="260.5" y="61.4" width="16.0" height="389.1" rx="8.0" fill="#38bdf8"/>
+<rect x="378.9" y="61.4" width="16.0" height="389.1" rx="8.0" fill="#38bdf8"/>
+<rect x="152.6" y="76.8" width="63.5" height="33.2" rx="4.0" fill="#00e5ff"/>
+<polyline points="162.1,85.1 184.3,100.8 206.5,85.1" fill="none" stroke="#050811" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="295.9" y="76.8" width="63.5" height="33.2" rx="4.0" fill="#38bdf8"/>
+<polyline points="305.5,85.1 327.7,100.8 349.9,85.1" fill="none" stroke="#050811" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="152.6" y="167.2" width="63.5" height="33.2" rx="4.0" fill="#00e5ff"/>
+<polyline points="162.1,175.5 184.3,191.1 206.5,175.5" fill="none" stroke="#050811" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="295.9" y="151.0" width="63.5" height="33.2" rx="4.0" fill="#38bdf8"/>
+<polyline points="305.5,159.3 327.7,175.0 349.9,159.3" fill="none" stroke="#050811" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="152.6" y="225.3" width="63.5" height="33.2" rx="4.0" fill="#00e5ff"/>
+<polyline points="162.1,233.6 184.3,249.2 206.5,233.6" fill="none" stroke="#050811" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="295.9" y="225.3" width="63.5" height="33.2" rx="4.0" fill="#38bdf8"/>
+<polyline points="305.5,233.6 327.7,249.2 349.9,233.6" fill="none" stroke="#050811" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="152.6" y="315.6" width="63.5" height="33.2" rx="4.0" fill="#00e5ff"/>
+<polyline points="162.1,323.9 184.3,339.6 206.5,323.9" fill="none" stroke="#050811" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="295.9" y="299.5" width="63.5" height="33.2" rx="4.0" fill="#38bdf8"/>
+<polyline points="305.5,307.8 327.7,323.5 349.9,307.8" fill="none" stroke="#050811" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="152.6" y="373.8" width="63.5" height="33.2" rx="4.0" fill="#00e5ff"/>
+<polyline points="162.1,382.1 184.3,397.7 206.5,382.1" fill="none" stroke="#050811" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="295.9" y="373.8" width="63.5" height="33.2" rx="4.0" fill="#38bdf8"/>
+<polyline points="305.5,382.1 327.7,397.7 349.9,382.1" fill="none" stroke="#050811" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/></g>
   <text x="430" y="150" fill="#f0f6fc" font-family="ui-monospace, monospace" font-size="72" font-weight="700" letter-spacing="6">metatrack</text>
   <text x="430" y="210" fill="#00e5ff" font-family="ui-monospace, monospace" font-size="22" letter-spacing="3">CLI · TUI · GUI · WEB</text>
   <text x="430" y="258" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="18">one snapshot · four surfaces · loopback by default</text>

@@ -25,8 +25,9 @@
 | `q` | Quit |
 | `r` | Refresh |
 | `i` `e` `b` `c` `p` `t` `m` `f` `u` | init, event, set, check, phase, tokens, import, manifest, app |
+| `B` `S` `n` | book, studio, feedback |
 
-The frame is plain text. Audio and the project book are not in this version.
+The frame is plain text and includes the mix line. `B`, `S`, and `n` open the book, studio, and feedback panels. The terminal does not play audio.
 
 ## GUI
 
@@ -34,4 +35,4 @@ The frame is plain text. Audio and the project book are not in this version.
 
 ## Web
 
-`bin/meta-track serve` listens on `127.0.0.1:4780` unless you pass `--host` and `--port`. The page reads `/api/state` and `/api/stream`. It writes text into elements that already exist. It does not play sound and it does not draw a Gantt chart.
+`bin/meta-track serve` listens on `127.0.0.1:4780` unless you pass `--host` and `--port`. The page reads `/api/state` and `/api/stream`. It draws one row per phase, lists the project book, shows the mix line, and includes a form labeled Tell the agents. Play starts audio only after a click, and only when reduced motion is off. `/sidekick.js` is the same form for a preview page whose origin is listed in `previewOrigins`.

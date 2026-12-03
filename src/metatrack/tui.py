@@ -26,10 +26,15 @@ def _all_tui_keys() -> set[str]:
     return keys
 
 
-def frame(snapshot: dict, *, selected: int, help_open: bool) -> str:
+def frame(snapshot: dict, *, selected: int, help_open: bool, panel: str = "") -> str:
     lines: list[str] = []
     project = snapshot.get("project") or ""
     lines.append(str(project))
+    mix = (snapshot.get("studio") or {}).get("mix") or {}
+    if mix:
+        lines.append(
+            f"mix melody {mix.get('melody')} drone {mix.get('drone')} tempo {mix.get('tempo')}"
+        )
     agents = snapshot.get("agents") or []
     for idx, agent in enumerate(agents):
         marker = ">" if idx == selected else " "
@@ -37,6 +42,13 @@ def frame(snapshot: dict, *, selected: int, help_open: bool) -> str:
         state = agent.get("state", "")
         pct = _pct_str(agent.get("pct"))
         lines.append(f"{marker} {aid} {state} {pct}")
+    if panel == "book":
+        lines.append("book")
+    elif panel == "studio":
+        lines.append("studio")
+    elif panel == "feedback":
+        for rec in snapshot.get("feedback") or []:
+            lines.append(f"{rec.get('status', '')} {rec.get('text', '')}")
     if help_open:
         if lines:
             lines.append("")
@@ -63,6 +75,12 @@ def apply_key(view_state: dict, key: str) -> dict:
     if key in BINDINGS["move_prev"]["tui"]:
         vs["selected"] = max(selected - 1, 0)
         return vs
+
+    panel = vs.get("panel") or ""
+    for name in ("book", "studio", "feedback"):
+        if key in BINDINGS[name]["tui"]:
+            vs["panel"] = "" if panel == name else name
+            return vs
 
     vs.setdefault("selected", selected)
     vs.setdefault("help_open", help_open)
@@ -98,6 +116,7 @@ def run_tui(store) -> int:
                 snap,
                 selected=int(view["selected"]),
                 help_open=bool(view["help_open"]),
+                panel=str(view.get("panel") or ""),
             )
             stdscr.erase()
             height, width = stdscr.getmaxyx()

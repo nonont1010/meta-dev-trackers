@@ -46,6 +46,13 @@ Global options may appear before or after the command: `--root DIR`, `--json`.
 | `import-tasks FILE` | Merge a build-tracker task list. |
 | `plan --manifest FILE [--out REL] [--phase id=status,...]` | Compile a `SWARM.md` manifest. |
 | `app URL [LABEL]` | Set the header link. `URL` of `-` clears it. |
+| `docs [REL]` | List the project book, or print one markdown file. |
+| `preset list` | User presets and the six builtin episodes. |
+| `preset save --name NAME --episode ID [--scale ID]` | Upsert one preset by name. |
+| `preset delete NAME` | Delete a user preset. Builtin episode names are refused. |
+| `feedback [--status open\|ack]` | Newest comments. The default filter is `open`. |
+| `feedback add TEXT [--target SEL]` | Append a comment. |
+| `feedback ack ID` | Append an ack line for that id. |
 | `serve [--host HOST] [--port PORT]` | Web UI. Default `127.0.0.1:4780`. |
 | `tui` | Curses UI. |
 | `gui` | Tk window. |

@@ -24,34 +24,46 @@ def hex_points(cx: float, cy: float, r: float, rotate_deg: float = -90.0) -> str
 
 
 def emblem(size: int, stroke: float) -> str:
-    c = size / 2
-    outer = size * 0.36
-    inner = size * 0.24
-    core = size * 0.07
-    node = max(stroke * 0.9, size * 0.018)
-    spokes = []
-    for i in range(6):
-        ang = math.radians(-90 + i * 60)
-        x2 = c + inner * math.cos(ang)
-        y2 = c + inner * math.sin(ang)
-        spokes.append(
-            f'<line x1="{c:.1f}" y1="{c:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" '
-            f'stroke="{BLUE}" stroke-width="{stroke * 0.45:.1f}" stroke-linecap="round"/>'
-        )
-    dots = []
-    for i in range(6):
-        ang = math.radians(-90 + i * 60)
-        x = c + outer * math.cos(ang)
-        y = c + outer * math.sin(ang)
-        dots.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{node:.1f}" fill="{CYAN}"/>')
-    return f"""
-    <polygon points="{hex_points(c, c, outer)}" fill="none" stroke="{CYAN}" stroke-width="{stroke:.1f}"/>
-    <polygon points="{hex_points(c, c, inner, rotate_deg=-60)}" fill="none" stroke="{BLUE}"
-      stroke-width="{stroke * 0.55:.1f}" stroke-dasharray="{stroke * 1.6:.1f} {stroke * 1.1:.1f}"/>
-    {''.join(spokes)}
-    <polygon points="{hex_points(c, c, core)}" fill="{EMERALD}" stroke="{CYAN}" stroke-width="{stroke * 0.4:.1f}"/>
-    {''.join(dots)}
-    """
+    """Two parallel truck-tire treads. Blocks stay large enough to read at 32px."""
+    track_w = size * 0.20
+    gap = size * 0.08
+    total = track_w * 2 + gap
+    left = (size - total) / 2
+    right = left + track_w + gap
+    top = size * 0.12
+    bottom = size * 0.88
+    rail = max(stroke, size * 0.028)
+    parts = [
+        f'<rect x="{left - rail:.1f}" y="{top:.1f}" width="{rail:.1f}" height="{bottom - top:.1f}" rx="{rail / 2:.1f}" fill="{CYAN}"/>',
+        f'<rect x="{left + track_w:.1f}" y="{top:.1f}" width="{rail:.1f}" height="{bottom - top:.1f}" rx="{rail / 2:.1f}" fill="{CYAN}"/>',
+        f'<rect x="{right - rail:.1f}" y="{top:.1f}" width="{rail:.1f}" height="{bottom - top:.1f}" rx="{rail / 2:.1f}" fill="{BLUE}"/>',
+        f'<rect x="{right + track_w:.1f}" y="{top:.1f}" width="{rail:.1f}" height="{bottom - top:.1f}" rx="{rail / 2:.1f}" fill="{BLUE}"/>',
+    ]
+    block_h = size * 0.09
+    step = size * 0.145
+    y = top + size * 0.03
+    index = 0
+    while y + block_h <= bottom - size * 0.02:
+        stagger = (block_h * 0.35) if index % 2 else 0.0
+        width = track_w * 0.62
+        for origin, color in ((left, CYAN), (right, BLUE)):
+            x = origin + (track_w - width) / 2
+            yy = y + (stagger if origin == left else 0.0)
+            parts.append(
+                f'<rect x="{x:.1f}" y="{yy:.1f}" width="{width:.1f}" height="{block_h * 0.72:.1f}" '
+                f'rx="{stroke * 0.25:.1f}" fill="{color}"/>'
+            )
+            chevron_y = yy + block_h * 0.36
+            parts.append(
+                f'<polyline points="{x + width * 0.15:.1f},{chevron_y - block_h * 0.18:.1f} '
+                f'{x + width * 0.5:.1f},{chevron_y + block_h * 0.16:.1f} '
+                f'{x + width * 0.85:.1f},{chevron_y - block_h * 0.18:.1f}" '
+                f'fill="none" stroke="{VOID}" stroke-width="{max(2.0, stroke * 0.35):.1f}" '
+                f'stroke-linecap="round" stroke-linejoin="round"/>'
+            )
+        y += step
+        index += 1
+    return "\n".join(parts)
 
 
 def square_svg() -> str:

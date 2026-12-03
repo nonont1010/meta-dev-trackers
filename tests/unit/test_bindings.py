@@ -2,7 +2,8 @@ from metatrack.bindings import BINDINGS
 
 EXPECTED_IDS = {
     "quit", "help", "refresh", "init", "event", "set", "check", "phase",
-    "tokens", "import_tasks", "manifest", "app", "move_next", "move_prev",
+    "tokens", "import_tasks", "manifest", "app", "book", "studio", "feedback",
+    "move_next", "move_prev",
 }
 
 
@@ -38,6 +39,9 @@ def test_bindings_matches_contract_exactly():
         "import_tasks": {"tui": ("m",), "gui": {"kind": "button", "name": "import_tasks"}},
         "manifest": {"tui": ("f",), "gui": {"kind": "button", "name": "manifest"}},
         "app": {"tui": ("u",), "gui": {"kind": "button", "name": "app"}},
+        "book": {"tui": ("B",), "gui": {"kind": "button", "name": "book"}},
+        "studio": {"tui": ("S",), "gui": {"kind": "button", "name": "studio"}},
+        "feedback": {"tui": ("n",), "gui": {"kind": "button", "name": "feedback"}},
         "move_next": {"tui": ("j", "Down"), "gui": {"kind": "listsel", "name": "agents"}},
         "move_prev": {"tui": ("k", "Up"), "gui": {"kind": "listsel", "name": "agents"}},
     }

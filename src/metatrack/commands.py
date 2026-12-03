@@ -6,7 +6,8 @@ import os
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
-from metatrack import loc, model
+from metatrack import docs as docs_book
+from metatrack import feedback, loc, model, studio
 from metatrack.errors import InvalidTransition, NotFound, PathEscape, ValidationError
 from metatrack.store import Store, resolve_artifact
 
@@ -316,7 +317,7 @@ def snapshot(store: Store, *, now: datetime) -> dict:
     gallery = _list_media(store.root, ["out/shots", "out/previews"], _MEDIA_EXTS)
     artifacts = _list_media(store.root, ["dist"], None)
 
-    return model.reduce_snapshot(
+    snap = model.reduce_snapshot(
         plan,
         events_by_id,
         checks,
@@ -326,7 +327,63 @@ def snapshot(store: Store, *, now: datetime) -> dict:
         artifacts=artifacts,
         loc_by_id=loc_by_id,
         root=str(store.root),
+        feedback=feedback.snapshot_feedback(store),
     )
+    snap["studio"] = {"mix": studio.mix_from_snapshot(snap), "presetCount": studio.preset_count(store)}
+    snap["hash"] = ""
+    snap["hash"] = model.canonical_hash(snap)
+    return snap
+
+
+def list_docs(store: Store) -> dict:
+    return docs_book.list_docs(store)
+
+
+def read_doc(store: Store, rel: str) -> dict:
+    return docs_book.read_doc(store, rel)
+
+
+def list_presets(store: Store) -> dict:
+    return studio.list_presets(store)
+
+
+def save_preset(store: Store, preset: dict, *, now: datetime) -> dict:
+    result = studio.save_preset(store, preset, now=now)
+    result["snapshotHash"] = snapshot(store, now=now)["hash"]
+    return result
+
+
+def delete_preset(store: Store, name: str, *, now: datetime) -> dict:
+    result = studio.delete_preset(store, name, now=now)
+    result["snapshotHash"] = snapshot(store, now=now)["hash"]
+    return result
+
+
+def add_feedback(
+    store: Store,
+    text: str,
+    *,
+    target: str = "",
+    surface: str = "cli",
+    viewport: str = "",
+    now: datetime,
+) -> dict:
+    return feedback.add_feedback(
+        store, text, target=target, surface=surface, viewport=viewport, now=now
+    )
+
+
+def list_feedback(store: Store, *, status: str | None = None, limit: int = 50) -> dict:
+    return feedback.list_feedback(store, status=status, limit=limit)
+
+
+def ack_feedback(store: Store, feedback_id: str, *, now: datetime) -> dict:
+    return feedback.ack_feedback(store, feedback_id, now=now)
+
+
+play_allowed = studio.play_allowed
+mix_from_snapshot = studio.mix_from_snapshot
+lanes = model.lanes
 
 
 def agent_events(store: Store, agent_id: str, *, limit: int = 2000) -> dict:

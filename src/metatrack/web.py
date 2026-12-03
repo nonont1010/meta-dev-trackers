@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from metatrack import commands
+from metatrack import commands, feedback as feedback_log
 from metatrack.clock import system_now
 from metatrack.errors import (
     CorruptPlan,
@@ -45,6 +45,8 @@ _STATUS_BY_TYPE = {
 
 
 def _status_for(exc: TrackerError) -> int:
+    if exc.code == "bad_origin":
+        return 403
     return _STATUS_BY_TYPE.get(type(exc), 500)
 
 
@@ -118,6 +120,35 @@ def _post_app(store: Store, body: object, now):
     return commands.set_app(store, b.get("url"), b.get("label"), now=now)
 
 
+def _post_presets(store: Store, body: object, now):
+    b = _as_dict(body)
+    if "presets" in b:
+        raise ValidationError("bad_preset", "preset list replace is not supported")
+    if "delete" in b:
+        return commands.delete_preset(store, b.get("delete"), now=now)
+    preset = b.get("preset")
+    if not isinstance(preset, dict):
+        raise ValidationError("bad_preset", "preset object required")
+    return commands.save_preset(store, preset, now=now)
+
+
+def _post_feedback(store: Store, body: object, now):
+    b = _as_dict(body)
+    return commands.add_feedback(
+        store,
+        b.get("text"),
+        target=b.get("target") or "",
+        surface="web",
+        viewport=b.get("viewport") or "",
+        now=now,
+    )
+
+
+def _post_feedback_ack(store: Store, body: object, now):
+    b = _as_dict(body)
+    return commands.ack_feedback(store, b.get("id"), now=now)
+
+
 _POST_ROUTES = {
     "/api/init": _post_init,
     "/api/event": _post_event,
@@ -128,6 +159,9 @@ _POST_ROUTES = {
     "/api/import-tasks": _post_import_tasks,
     "/api/plan": _post_plan,
     "/api/app": _post_app,
+    "/api/sound-presets": _post_presets,
+    "/api/feedback": _post_feedback,
+    "/api/feedback/ack": _post_feedback_ack,
 }
 
 
@@ -146,6 +180,10 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        origin = getattr(self, "_cors_origin", None)
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
         self.end_headers()
         self.wfile.write(body)
 
@@ -183,6 +221,19 @@ class _Handler(BaseHTTPRequestHandler):
                 agent_id = unquote(path[len("/api/agent/") :])
                 result = commands.agent_events(store, agent_id)
                 self._send_json(200, result)
+            elif path == "/api/docs":
+                self._send_json(200, commands.list_docs(store))
+            elif path.startswith("/api/docs/"):
+                rel = unquote(path[len("/api/docs/") :])
+                self._send_json(200, commands.read_doc(store, rel))
+            elif path == "/api/sound-presets":
+                self._send_json(200, commands.list_presets(store))
+            elif path == "/api/feedback":
+                self._send_json(200, commands.list_feedback(store))
+            elif path == "/studio.js":
+                self._serve_resource("studio.js", "text/javascript; charset=utf-8")
+            elif path == "/sidekick.js":
+                self._serve_resource("sidekick.js", "text/javascript; charset=utf-8")
             elif path.startswith("/files/"):
                 self._serve_file(store, path[len("/files/") :])
             else:
@@ -191,6 +242,19 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_tracker_error(exc)
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
+
+    def _serve_resource(self, name: str, content_type: str) -> None:
+        path = Path(__file__).resolve().parent / "resources" / name
+        try:
+            data = path.read_bytes()
+        except OSError:
+            self._send_error(404, "not_found", "no such file")
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def _serve_index(self) -> None:
         data = INDEX_PATH.read_bytes()
@@ -260,6 +324,38 @@ class _Handler(BaseHTTPRequestHandler):
 
     # -- POST ----------------------------------------------------------
 
+    def _allow_origin(self, store: Store) -> str | None:
+        origin = self.headers.get("Origin")
+        if origin is None or origin == "":
+            return None
+        host = self.headers.get("Host") or ""
+        if origin in (f"http://{host}", f"https://{host}"):
+            return origin
+        plan = store.load_plan()
+        if origin in feedback_log.allowed_origins(plan):
+            return origin
+        raise ValidationError("bad_origin", "origin is not allowed")
+
+    def do_OPTIONS(self):  # noqa: N802
+        store: Store = self.server.store  # type: ignore[attr-defined]
+        path = urlsplit(self.path).path
+        if path not in ("/api/feedback", "/api/feedback/ack"):
+            self._send_error(404, "not_found", "no such route")
+            return
+        try:
+            origin = self._allow_origin(store)
+        except TrackerError as exc:
+            self._send_tracker_error(exc)
+            return
+        self.send_response(204)
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+        self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_POST(self):  # noqa: N802
         store: Store = self.server.store  # type: ignore[attr-defined]
         path = urlsplit(self.path).path
@@ -267,6 +363,13 @@ class _Handler(BaseHTTPRequestHandler):
         if handler is None:
             self._send_error(404, "not_found", "no such route")
             return
+        self._cors_origin = None
+        if path in ("/api/feedback", "/api/feedback/ack"):
+            try:
+                self._cors_origin = self._allow_origin(store)
+            except TrackerError as exc:
+                self._send_tracker_error(exc)
+                return
         try:
             body = self._read_json_body()
             result = handler(store, body, system_now())

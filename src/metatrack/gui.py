@@ -12,6 +12,9 @@ if TYPE_CHECKING:
 
 def layout(snapshot: dict) -> dict:
     title = snapshot.get("project") or "(no plan)"
+    mix = (snapshot.get("studio") or {}).get("mix") or {}
+    if mix:
+        title = f"{title}  mix {mix.get('melody')}/{mix.get('drone')} @{mix.get('tempo')}"
     rows = []
     for agent in snapshot.get("agents", []):
         name = agent.get("name") or agent.get("id", "")
@@ -233,6 +236,35 @@ def build_window(store: Store):
         except Exception as exc:
             messagebox.showerror("Manifest", str(exc))
 
+    def on_book() -> None:
+        try:
+            data = commands.list_docs(store)
+            lines = [f"{row['path']}  {row['title']}" for row in data.get("docs", [])]
+            messagebox.showinfo("Book", "\n".join(lines) or "(no documents)")
+        except Exception as exc:
+            messagebox.showerror("Book", str(exc))
+
+    def on_studio() -> None:
+        try:
+            snap = commands.snapshot(store, now=system_now())
+            mix = (snap.get("studio") or {}).get("mix") or {}
+            presets = commands.list_presets(store)
+            names = ", ".join(row.get("name", "") for row in presets.get("presets", [])) or "(none)"
+            messagebox.showinfo(
+                "Studio",
+                f"melody {mix.get('melody')} drone {mix.get('drone')} tempo {mix.get('tempo')}\npresets: {names}",
+            )
+        except Exception as exc:
+            messagebox.showerror("Studio", str(exc))
+
+    def on_feedback() -> None:
+        try:
+            data = commands.list_feedback(store, status="open")
+            lines = [f"{row['id']}  {row['text']}" for row in data.get("feedback", [])]
+            messagebox.showinfo("Tell the agents", "\n".join(lines) or "(no open comments)")
+        except Exception as exc:
+            messagebox.showerror("Tell the agents", str(exc))
+
     def on_app() -> None:
         url = simpledialog.askstring("App URL", "URL (- to clear):", parent=root)
         if url is None:
@@ -256,6 +288,9 @@ def build_window(store: Store):
         "import_tasks": on_import_tasks,
         "manifest": on_manifest,
         "app": on_app,
+        "book": on_book,
+        "studio": on_studio,
+        "feedback": on_feedback,
     }
 
     for cmd_id, entry in BINDINGS.items():

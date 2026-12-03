@@ -218,6 +218,53 @@ class Store:
         with self._locked():
             self._atomic_write(target, data)
 
+    def read_presets(self) -> list[dict]:
+        path = self._root / ".tracker" / "sound-presets.json"
+        if not path.exists():
+            return []
+        try:
+            obj = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+            return []
+        if isinstance(obj, dict) and isinstance(obj.get("presets"), list):
+            return [p for p in obj["presets"] if isinstance(p, dict)]
+        if isinstance(obj, list):
+            return [p for p in obj if isinstance(p, dict)]
+        return []
+
+    def write_presets(self, presets: list[dict]) -> None:
+        target = self._tracker_dir() / "sound-presets.json"
+        data = json.dumps({"presets": presets}, indent=2).encode("utf-8")
+        with self._locked():
+            self._atomic_write(target, data)
+
+    def append_feedback(self, record: dict) -> None:
+        path = self._tracker_dir() / "feedback.jsonl"
+        line = (json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+        fd = os.open(str(path), os.O_CREAT | os.O_WRONLY | os.O_APPEND, 0o644)
+        try:
+            os.write(fd, line)
+        finally:
+            os.close(fd)
+
+    def read_feedback(self) -> list[dict]:
+        path = self._root / ".tracker" / "feedback.jsonl"
+        if not path.exists():
+            return []
+        out: list[dict] = []
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(obj, dict):
+                    out.append(obj)
+        return out
+
     def read_tokens(self) -> list[dict]:
         tokens_dir = self._root / ".tracker" / "tokens"
         if not tokens_dir.exists():

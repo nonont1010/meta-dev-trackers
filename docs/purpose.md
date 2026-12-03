@@ -27,7 +27,7 @@ None of them has a TUI or a desktop window. A comment typed on one dashboard is 
 
 Version in this tree: `0.1.0` (`src/metatrack/__init__.py`).
 
-Still specified and not built: the sound studio, the project book, phase lanes, and sidekick comments. See `spec/03-unified-tracker/08-studio-book-sidekick.md`.
+The web page plays the sound studio after a gesture, opens the project book, draws phase lanes, and accepts sidekick comments. MP4 recording, palette switching, and harness transcript scraping stay out. See `spec/03-unified-tracker/08-studio-book-sidekick.md`.
 
 ## Threat model
 
