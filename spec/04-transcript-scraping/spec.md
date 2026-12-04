@@ -36,10 +36,11 @@ gantt's `conversationId` is read as `session` with `harness: antigravity`, so ex
 
 Resolution, done by `resolve_transcript(root, agent, *, homes) -> Path | None`:
 
-- `transcript`: its realpath must sit under `<root>`. Otherwise `None`.
+- `transcript`: its realpath must sit under `<root>`. An absolute path, a `..` part, a backslash, or a NUL raises `PathEscape` `outside_jail`.
 - `antigravity`: `<agyHome>/brain/<session>/.system_generated/logs/transcript.jsonl`.
 - `claude`: the first match of `<claudeHome>/projects/*/<session>.jsonl` across each configured Claude home, in order.
-- The realpath of any harness file must sit under that harness home. A symlink that leaves it is `None`.
+- The realpath of any harness file must sit under that harness home. A symlink that leaves it raises `PathEscape` `outside_jail`.
+- A malformed `session` raises `ValidationError` `bad_session`. A `session` without a known `harness` raises `bad_harness`. No link, or a missing file, returns `None`. Lookup uses `stat` and `realpath` only and never opens a file.
 
 `homes` comes from the environment, not from the plan, so a plan line cannot widen the jail:
 
@@ -53,12 +54,12 @@ Resolution, done by `resolve_transcript(root, agent, *, homes) -> Path | None`:
 Two pure parsers, both taking an iterator of lines and returning `{input, cacheRead, output, turns, contextUsed, contextPeak, model, lastAt}`:
 
 - `parse_antigravity(lines)`: a line counts when it has an integer `input_tokens`, `cache_read_tokens`, or `output_tokens`. Deduplicate by `step_index` and keep the last one. `model` is the last non-empty `model`. `lastAt` is the last `created_at`.
-- `parse_claude(lines)`: a line counts when `type == "assistant"` and `message.usage` is an object. Claude Code writes the same usage on every content-block line of one message. A measured transcript had 1545 usage lines for 939 messages, so summing every line over-counts by 65%. Deduplicate by `message.id` and keep the last line. `input` is `input_tokens + cache_creation_input_tokens`, `cacheRead` is `cache_read_input_tokens`, and `output` is `output_tokens`. `model` is the last `message.model` that is not `<synthetic>`. `lastAt` is the last `timestamp`.
+- `parse_claude(lines)`: a line counts when `type == "assistant"` and `message.usage` is an object. Claude Code writes the same usage on every content-block line of one message. A measured transcript had 1545 usage lines for 939 messages, so summing every line over-counts by 65%. Deduplicate by `message.id` and keep the last line. `input` is `input_tokens + cache_creation_input_tokens`, `cacheRead` is `cache_read_input_tokens`, and `output` is `output_tokens`. A message whose `model` is `<synthetic>` is not a turn and is not counted. `model` is the last other `message.model`. `lastAt` is the last `timestamp`.
 
 Common rules:
 
 - A line that is not a JSON object is skipped. A negative, non-integer, or boolean count is read as 0.
-- A line longer than 8 MiB is skipped without parsing it.
+- A line longer than 8 MiB is skipped without parsing it. `read_lines(path)` reads in 1 MiB chunks, so a long line is never held whole.
 - `contextUsed` is the last turn's `input + cacheRead`. `contextPeak` is the largest such value.
 - The parsers return counts, a model name, and a timestamp. **No message text, tool input, path, or title is returned or written.** That is a test (TC-TX06).
 
@@ -111,6 +112,7 @@ The token sample gains optional keys. Older readers ignore them.
 def resolve_transcript(root: Path, agent: dict, *, homes: Homes) -> Path | None: ...
 def parse_antigravity(lines: Iterable[str]) -> dict: ...
 def parse_claude(lines: Iterable[str]) -> dict: ...
+def read_lines(path: Path) -> Iterator[str]: ...
 def scrape(store: Store, *, agent_id: str | None = None, force: bool = False,
            homes: Homes, now: datetime) -> dict: ...
     # {written:[id], unchanged:[id], skipped:[{id, reason}], snapshotHash}
