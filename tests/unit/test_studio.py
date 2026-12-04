@@ -23,6 +23,11 @@ def test_tc_snd01_episode_scales_exist_and_js_matches():
     script = (ROOT / "src" / "metatrack" / "resources" / "studio.js").read_text(encoding="utf-8")
     assert "!reducedMotion && gestured" in script
     assert "AudioContext" in script
+    assert "createDynamicsCompressor" in script
+    assert "playWhistlerSweep" in script
+    assert "chMelody" in script
+    page = (ROOT / "src" / "metatrack" / "resources" / "index.html").read_text(encoding="utf-8")
+    assert 'id="timeline"' in page
     for scale_id in studio.SCALES:
         assert f'"{scale_id}"' in script
     for episode_id in studio.EPISODES:

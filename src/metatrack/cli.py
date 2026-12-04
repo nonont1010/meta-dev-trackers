@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 from pathlib import Path
 
 from metatrack import commands
@@ -435,7 +436,14 @@ def _dispatch(store: Store, use_json: bool, rest: list[str]) -> int:
             host, port = parse_serve_bind(args)
             from metatrack.web import serve as web_serve
 
-            web_serve(store, host, port)
+            # web.serve starts a daemon thread and returns so tests can use the port.
+            # The CLI has to stay up or that thread dies with the process.
+            bound = web_serve(store, host, port)
+            print(f"http://{host}:{bound}/", flush=True)
+            try:
+                threading.Event().wait()
+            except KeyboardInterrupt:
+                return 0
             return 0
 
         elif cmd == "tui":
