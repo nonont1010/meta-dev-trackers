@@ -143,9 +143,9 @@ Shared scaffold, written by the orchestrator before Wave A (not a subagent): `py
 **Files:** `src/metatrack/errors.py`, `clock.py`, `model.py`, `store.py`, `commands.py`, `bindings.py`, `loc.py`; tests `tests/unit/test_model.py`, `test_reduce.py`, `test_tokens.py`, `test_manifest.py`, `test_commands.py`, `test_store.py`, `test_loc.py`, `test_bindings.py`; `tests/stress/test_append.py`, `test_plan_lock.py`; `tests/torture/test_store_faults.py`; `tests/security/test_ids.py`, `test_paths.py` (path helper only; HTTP case TC-N05 is Task 4); `tests/perf/test_snapshot.py`; `tests/fixtures/SWARM.md`, `tests/fixtures/existing-tracker/**`.
 **Produces:** the contract in `contracts/api.md`.
 **Consumes:** nothing else in the package.
-- [ ] Write failing tests TC-H01–H09, TC-B01–B09, TC-N01, TC-N02, TC-N03, TC-N04, TC-N06–N08, TC-N10–N12, TC-I01–I05, TC-F01–F05, TC-O01, TC-O02, TC-P02. TC-N11's HTML half is Task 4. Also load `tests/fixtures/existing-tracker/` in a unit test: derived state `running`, pct 10, two kept events, jsonl bytes unchanged.
-- [ ] Implement until those tests pass
-- [ ] Verify: `PYTHON=/usr/bin/python3 scripts/verify.sh --only unit:test_model unit:test_reduce unit:test_tokens unit:test_manifest unit:test_commands unit:test_store unit:test_loc unit:test_bindings stress:test_append stress:test_plan_lock torture:test_store_faults security:test_ids security:test_paths perf:test_snapshot`
+- [x] Write failing tests TC-H01–H09, TC-B01–B09, TC-N01, TC-N02, TC-N03, TC-N04, TC-N06–N08, TC-N10–N12, TC-I01–I05, TC-F01–F05, TC-O01, TC-O02, TC-P02. TC-N11's HTML half is Task 4. Also load `tests/fixtures/existing-tracker/` in a unit test: derived state `running`, pct 10, two kept events, jsonl bytes unchanged.
+- [x] Implement until those tests pass
+- [x] Verify: `PYTHON=/usr/bin/python3 scripts/verify.sh --only unit:test_model unit:test_reduce unit:test_tokens unit:test_manifest unit:test_commands unit:test_store unit:test_loc unit:test_bindings stress:test_append stress:test_plan_lock torture:test_store_faults security:test_ids security:test_paths perf:test_snapshot`
 
 ### Task 2: CLI adapter
 
@@ -153,9 +153,9 @@ Shared scaffold, written by the orchestrator before Wave A (not a subagent): `py
 **Files:** `src/metatrack/cli.py`, `src/metatrack/__main__.py`; `tests/smoke/test_help.py`; `tests/system/test_cli.py`.
 **Produces:** argv in `contracts/api.md`.
 **Consumes:** `commands`, `clock.system_now`.
-- [ ] Write failing tests TC-S01, TC-C01, TC-C02, plus `--help` exit 0 and stderr `meta-track: bad_id:` for id `../x`
-- [ ] Implement the parser only. Do not re-check derived-state rules; call `commands`.
-- [ ] Verify: `PYTHON=/usr/bin/python3 scripts/verify.sh --only smoke:test_help system:test_cli`
+- [x] Write failing tests TC-S01, TC-C01, TC-C02, plus `--help` exit 0 and stderr `meta-track: bad_id:` for id `../x`
+- [x] Implement the parser only. Do not re-check derived-state rules; call `commands`.
+- [x] Verify: `PYTHON=/usr/bin/python3 scripts/verify.sh --only smoke:test_help system:test_cli`
 
 ### Task 3: TUI adapter
 
@@ -163,9 +163,9 @@ Shared scaffold, written by the orchestrator before Wave A (not a subagent): `py
 **Files:** `src/metatrack/tui.py`; `tests/unit/test_tui_frame.py`.
 **Produces:** `frame`, `apply_key`.
 **Consumes:** `Snapshot`, `BINDINGS`, `commands` for `run_tui` only.
-- [ ] Write failing TC-H11 and a key test: `j` / `k` move the selected index and stop at the ends; `?` toggles help
-- [ ] Implement. `import curses` lives only inside `run_tui`. The test asserts `"curses" not in sys.modules` after `import metatrack.tui`.
-- [ ] Verify: `PYTHON=/usr/bin/python3 scripts/verify.sh --only unit:test_tui_frame`
+- [x] Write failing TC-H11 and a key test: `j` / `k` move the selected index and stop at the ends; `?` toggles help
+- [x] Implement. `import curses` lives only inside `run_tui`. The test asserts `"curses" not in sys.modules` after `import metatrack.tui`.
+- [x] Verify: `PYTHON=/usr/bin/python3 scripts/verify.sh --only unit:test_tui_frame`
 
 ### Task 4: Web adapter and dashboard
 
@@ -173,9 +173,9 @@ Shared scaffold, written by the orchestrator before Wave A (not a subagent): `py
 **Files:** `src/metatrack/web.py`; `src/metatrack/resources/index.html`; `tests/system/test_web.py`; `tests/security/test_http_files.py` for TC-N05.
 **Produces:** routes in `contracts/api.md`.
 **Consumes:** `commands`, `resolve_artifact`, `clock.system_now`.
-- [ ] Write failing TC-H13, TC-N05, TC-N09, TC-N11
-- [ ] Implement. HTML posts the documented JSON. No second path joiner.
-- [ ] Verify: `PYTHON=/usr/bin/python3 scripts/verify.sh --only system:test_web security:test_http_files`
+- [x] Write failing TC-H13, TC-N05, TC-N09, TC-N11
+- [x] Implement. HTML posts the documented JSON. No second path joiner.
+- [x] Verify: `PYTHON=/usr/bin/python3 scripts/verify.sh --only system:test_web security:test_http_files`
 
 ### Task 5: GUI adapter
 
@@ -183,17 +183,17 @@ Shared scaffold, written by the orchestrator before Wave A (not a subagent): `py
 **Files:** `src/metatrack/gui.py`; `tests/unit/test_gui_layout.py`.
 **Produces:** `layout`, `run_gui`.
 **Consumes:** `Snapshot`, `BINDINGS`, `commands`.
-- [ ] Write failing TC-H12. Open Tk with `withdraw()`, destroy in `finally`. No `mainloop`.
-- [ ] Implement against `/usr/bin/python3`.
-- [ ] Verify: `PYTHON=/usr/bin/python3 scripts/verify.sh --only unit:test_gui_layout`
+- [x] Write failing TC-H12. Open Tk with `withdraw()`, destroy in `finally`. No `mainloop`.
+- [x] Implement against `/usr/bin/python3`.
+- [x] Verify: `PYTHON=/usr/bin/python3 scripts/verify.sh --only unit:test_gui_layout`
 
 ### Task 6: Cross-surface parity (after Tasks 1–5 import)
 
 **Owner:** one subagent. **Model tier:** fast reasoning (`claude-sonnet-5-thinking-high`).
 **Files:** `tests/integration/test_surface_parity.py`, `tests/integration/test_compat.py`. No production edits unless a test proves a contract bug; then stop and report it instead of weakening the test.
 **Produces:** TC-H10, TC-H14, TC-S02, TC-P01, TC-P03.
-- [ ] Write the table-driven parity test and the fixture load
-- [ ] Verify: `PYTHON=/usr/bin/python3 scripts/verify.sh`
+- [x] Write the table-driven parity test and the fixture load
+- [x] Verify: `PYTHON=/usr/bin/python3 scripts/verify.sh`
 
 Inside a task, tests are written before implementation. Wave B does not start until Wave A's verify line is PASS.
 
@@ -219,7 +219,7 @@ Specified in `08-studio-book-sidekick.md`. It starts only after Wave C is green.
 | Pricing table drifts from a future gantt edit | Med | Low | pinned numbers in `test_tokens.py`; table is labeled illustrative |
 | Subagents edit the same file | Med | High | ownership table; no git operations |
 
-Accepted risks: no authentication on loopback HTTP; token USD figures are the gantt illustrative table, not an invoice; `set pending` cannot rewind a started task; transcript scraping and the sound/video studio are deferred.
+Accepted risks: no authentication on loopback HTTP; token USD figures are the gantt illustrative table, not an invoice; `set pending` cannot rewind a started task; MP4 capture and transcript scraping are deferred. The sound studio, first deferred here, shipped in Wave D.
 
 ## 9. Verification Plan
 

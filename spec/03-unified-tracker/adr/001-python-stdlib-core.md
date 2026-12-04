@@ -14,7 +14,7 @@ The product is the `metatrack` package. Command name: `meta-track` (`python -m m
 
 - Existing `.tracker/` trees from swarm and gantt load without a migration.
 - Build-tracker `status.json` is imported, not used as the live store. Rewinding a task to `pending` after a terminal event is rejected (`InvalidTransition`); build-tracker allows that rewind.
-- Sound studio, MP4 capture, Tron palettes, and Antigravity transcript scraping stay out of this milestone (exclusion table in `plan.md`).
+- MP4 capture, Tron palettes, and Antigravity transcript scraping stay out of this milestone (exclusion table in `contracts/api.md`). The sound studio was first excluded here, then shipped in Wave D (`08-studio-book-sidekick.md`). Transcript scraping is specified in `spec/04-transcript-scraping/`.
 - A host whose Python has no Tk cannot run the GUI driver. Layout tests still run. On this machine, `/usr/bin/python3` has Tk and `DISPLAY=:0`.
 
 ## Defense
