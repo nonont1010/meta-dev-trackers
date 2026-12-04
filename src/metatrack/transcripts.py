@@ -251,3 +251,104 @@ def parse_claude(lines: Iterable[str]) -> dict:
         turns[key] = (_count(u.get("input_tokens")) + _count(u.get("cache_creation_input_tokens")),
                       _count(u.get("cache_read_input_tokens")), _count(u.get("output_tokens")))
     return _summarize(turns, model, last_at)
+
+
+# -- scrape -----------------------------------------------------------------
+
+MAX_TRANSCRIPT = 512 * 1024 * 1024
+_SAMPLE_KEYS = ("input", "cacheRead", "output", "contextUsed", "contextPeak", "turns", "model", "lastAt")
+
+
+def _parser_for(agent: dict, path: Path):
+    harness = agent.get("harness")
+    if harness == "claude":
+        return parse_claude
+    if harness == "antigravity" or agent.get("conversationId") is not None:
+        return parse_antigravity
+    # A bare `transcript` path: sniff the first objects. Claude lines carry
+    # `sessionId` or a `message` object; Antigravity lines carry `step_index`.
+    lines = read_lines(path)
+    try:
+        for n, obj in enumerate(_objects(lines)):
+            if "sessionId" in obj or isinstance(obj.get("message"), dict):
+                return parse_claude
+            if "step_index" in obj or n >= 50:
+                break
+    finally:
+        lines.close()
+    return parse_antigravity
+
+
+def scrape(store, *, agent_id: str | None = None, force: bool = False,
+           homes: Homes, now: datetime) -> dict:
+    """Read linked transcripts and write token samples (source: transcript).
+
+    Never reads a transcript for an agent whose stored sample is manual,
+    unless force. Writes only when the numbers changed.
+    """
+    from . import commands
+    from .errors import NotFound
+    from .model import validate_id
+
+    plan = store.load_plan()
+    if plan is None:
+        raise NotFound("no_plan", "no plan.json; run init first")
+    agents = [a for a in plan.get("agents", []) or [] if isinstance(a, dict) and a.get("id")]
+    if agent_id is not None:
+        validate_id(agent_id, field="agent")
+        agents = [a for a in agents if a["id"] == agent_id]
+        if not agents:
+            raise NotFound("unknown_agent", f"agent {agent_id} is not in the plan")
+
+    stored = {t.get("agent"): t for t in store.read_tokens() if isinstance(t, dict)}
+    written: list[str] = []
+    unchanged: list[str] = []
+    skipped: list[dict] = []
+
+    for agent in agents:
+        aid = agent["id"]
+        prior = stored.get(aid)
+        linked = any(agent.get(k) is not None for k in ("transcript", "session", "conversationId"))
+        if not linked:
+            skipped.append({"id": aid, "reason": "no_link"})
+            continue
+        if prior is not None and prior.get("source", "manual") != "transcript" and not force:
+            skipped.append({"id": aid, "reason": "manual"})
+            continue
+        try:
+            path = resolve_transcript(store.root, agent, homes=homes)
+        except PathEscape:
+            skipped.append({"id": aid, "reason": "outside_jail"})
+            continue
+        except ValidationError:
+            skipped.append({"id": aid, "reason": "bad_link"})
+            continue
+        if path is None:
+            skipped.append({"id": aid, "reason": "not_found"})
+            continue
+        try:
+            if path.stat().st_size > MAX_TRANSCRIPT:
+                skipped.append({"id": aid, "reason": "too_large"})
+                continue
+            parse = _parser_for(agent, path)
+            lines = read_lines(path)
+            try:
+                parsed = parse(lines)
+            finally:
+                lines.close()
+        except OSError:
+            skipped.append({"id": aid, "reason": "not_found"})
+            continue
+
+        sample = {"agent": aid, **{k: parsed[k] for k in _SAMPLE_KEYS if parsed[k] is not None},
+                  "source": "transcript"}
+        if prior is not None and prior.get("source") == "transcript" and all(
+                prior.get(k) == sample.get(k) for k in _SAMPLE_KEYS):
+            unchanged.append(aid)
+            continue
+        sample["t"] = timestr(now)
+        store.write_tokens(sample)
+        written.append(aid)
+
+    snap = commands.snapshot(store, now=now)
+    return {"written": written, "unchanged": unchanged, "skipped": skipped, "snapshotHash": snap["hash"]}

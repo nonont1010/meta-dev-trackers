@@ -43,6 +43,7 @@ _SUBCOMMAND_WORDS = frozenset(
         "docs",
         "preset",
         "feedback",
+        "scrape",
         "--init",
         "--check",
         "--phase",
@@ -88,6 +89,7 @@ Commands:
   feedback [--status open|ack]
   feedback add TEXT [--target SEL]
   feedback ack ID
+  scrape [ID] [--force]    transcript token counts (TRACKER_AGY_HOME, TRACKER_CLAUDE_HOMES)
   serve [--host HOST] [--port PORT]
   tui, gui
 
@@ -205,6 +207,14 @@ def _emit_result(result: object, *, use_json: bool) -> None:
     if "feedback" in result and isinstance(result["feedback"], list):
         for row in result["feedback"]:
             print(f"{row.get('id', '')} {row.get('status', '')} {row.get('text', '')}")
+        return
+    if "written" in result and "skipped" in result:
+        for aid in result["written"]:
+            print(f"{aid} written")
+        for aid in result.get("unchanged", []):
+            print(f"{aid} unchanged")
+        for row in result["skipped"]:
+            print(f"{row['id']} skipped {row['reason']}")
 
 
 def _is_int(token: str) -> bool:
@@ -407,6 +417,14 @@ def _dispatch(store: Store, use_json: bool, rest: list[str]) -> int:
                 raise ValidationError("bad_preset", f"unknown preset command {action!r}")
             _emit_result(result, use_json=use_json)
             return 0
+
+        elif cmd == "scrape":
+            rest = list(args)
+            force = "--force" in rest
+            rest = [a for a in rest if a != "--force"]
+            if len(rest) > 1:
+                raise ValidationError("bad_id", "scrape takes at most one agent id")
+            result = commands.scrape(store, agent_id=rest[0] if rest else None, force=force, now=now)
 
         elif cmd == "feedback":
             if args and args[0] == "ack":

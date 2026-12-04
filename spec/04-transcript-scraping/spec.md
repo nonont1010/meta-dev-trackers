@@ -78,6 +78,9 @@ The token sample gains optional keys. Older readers ignore them.
 - `meta-track tokens` writes `source: "manual"`. A sample with no `source` counts as manual.
 - `scrape` does not overwrite a manual sample unless `force=True`. The skipped id is listed in the result as `{"id", "reason":"manual"}`.
 - `scrape` writes only when the parsed numbers differ from the stored sample, so a scrape with nothing new leaves the hash unchanged.
+- A `transcript` path with no `harness` is sniffed: Claude lines carry `sessionId` or a `message` object, and Antigravity lines carry `step_index`.
+- `commands.scrape` takes `homes=None` and then reads `homes_from_env(os.environ)`. That is what the CLI and HTTP use.
+- The snapshot's `agents[].tokens` gains `source`, `turns`, `contextPeak`, and `lastAt`.
 - `lastAt` is normalized to the tracker's `YYYY-MM-DDTHH:MM:SS.mmmZ`. An unparseable timestamp is dropped, not stored raw.
 
 ### Last seen
@@ -116,7 +119,8 @@ def read_lines(path: Path) -> Iterator[str]: ...
 def scrape(store: Store, *, agent_id: str | None = None, force: bool = False,
            homes: Homes, now: datetime) -> dict: ...
     # {written:[id], unchanged:[id], skipped:[{id, reason}], snapshotHash}
-    # reason: manual | no_link | not_found | outside_jail | too_large
+    # reason: manual | no_link | not_found | outside_jail | bad_link | too_large
+    # Plan agents only. The plan `coordinator` has no snapshot row yet, so it is not scraped.
 def list_sessions(*, homes: Homes, root: Path, here: bool = False, limit: int = 50) -> dict: ...
 def link_session(store: Store, agent_id: str, harness: str, session: str, *, now: datetime) -> dict: ...
 def homes_from_env(environ: Mapping[str, str]) -> Homes: ...
@@ -172,7 +176,7 @@ All fixtures are synthetic JSONL under `tests/fixtures/transcripts/`. No test re
 | TC-TX12 | running agent, `lastAt` 20 min before `now`, `lastT` 30 min before | `lastSeen` = `lastAt`; shown `quiet` | unit |
 | TC-TX13 | fixture SQLite DB with 3 rows, one with workspace under root | `list_sessions(here=True)` returns 1 | unit |
 | TC-TX14 | DB path is a directory, or the DB is locked by another connection | `errors` has `db_unreadable` / `db_locked`, `sessions` is `[]` | torture |
-| TC-TX15 | 200 MB synthetic transcript | `scrape` under 10 s, RSS growth under 64 MiB | perf |
+| TC-TX15 | 200 MB synthetic transcript, 8 KiB lines (~25k turns) | `scrape` under 10 s, RSS growth under 64 MiB | perf |
 | TC-TX16 | line of 9 MiB | skipped, later lines still counted | stress |
 | TC-TX17 | `link` then `scrape` | plan has `harness`/`session`, no `transcript`; tokens written | unit |
 | TC-P05 | CLI `scrape` and `POST /api/scrape` on the same fixture | same snapshot hash under `TRACKER_NOW` | integration |

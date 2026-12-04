@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 
 from metatrack import docs as docs_book
-from metatrack import feedback, loc, model, studio
+from metatrack import feedback, loc, model, studio, transcripts
 from metatrack.errors import InvalidTransition, NotFound, PathEscape, ValidationError
 from metatrack.store import Store, resolve_artifact
 
@@ -154,6 +154,7 @@ def record_tokens(
         "output": output_tokens,
         "contextUsed": ctx,
         "model": model_name or "",
+        "source": "manual",
         "t": model.timestr(now),
     }
     store.write_tokens(sample)
@@ -391,3 +392,17 @@ def agent_events(store: Store, agent_id: str, *, limit: int = 2000) -> dict:
     limit = max(1, min(2000, limit))
     events = store.read_events(agent_id)
     return {"id": agent_id, "events": events[-limit:]}
+
+
+def scrape(
+    store: Store,
+    *,
+    agent_id: str | None = None,
+    force: bool = False,
+    homes: transcripts.Homes | None = None,
+    now: datetime,
+) -> dict:
+    """Wave E. Transcript token counts into tokens/<id>.json. See transcripts.scrape."""
+    if homes is None:
+        homes = transcripts.homes_from_env(os.environ)
+    return transcripts.scrape(store, agent_id=agent_id, force=force, homes=homes, now=now)

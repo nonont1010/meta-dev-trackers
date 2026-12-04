@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from metatrack.errors import ValidationError
 
@@ -230,7 +230,44 @@ def token_stats(sample: dict, plan_model: str) -> dict:
         "contextWindow": window,
         "estCostUsd": est_cost,
         "cacheHitPct": cache_hit,
+        "source": sample.get("source") or "manual",
+        "turns": _nonneg_int(sample.get("turns")),
+        "contextPeak": max(_nonneg_int(sample.get("contextPeak")), _nonneg_int(context_used)),
+        "lastAt": sample.get("lastAt") if isinstance(sample.get("lastAt"), str) else None,
     }
+
+
+def _nonneg_int(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return 0
+    return value
+
+
+QUIET_AFTER = timedelta(minutes=15)
+
+
+def last_seen(last_t: str | None, sample: dict | None) -> str | None:
+    """The later of the last event time and the token sample's lastAt."""
+    seen = [x for x in (last_t, (sample or {}).get("lastAt")) if isinstance(x, str) and x]
+    best = None
+    for x in seen:
+        try:
+            dt = parse_time(x)
+        except ValueError:
+            continue
+        if best is None or dt > best[0]:
+            best = (dt, x)
+    return best[1] if best else None
+
+
+def is_quiet(agent: dict, now: datetime) -> bool:
+    """Display hint: running, but nothing seen for more than QUIET_AFTER."""
+    if agent.get("state") != "running" or not agent.get("lastSeen"):
+        return False
+    try:
+        return now - parse_time(agent["lastSeen"]) > QUIET_AFTER
+    except ValueError:
+        return False
 
 
 def _empty_token_row() -> dict:
@@ -372,6 +409,7 @@ def reduce_snapshot(
             "eventCount": derived["eventCount"],
             "loc": loc_by_id.get(aid, 0),
             "tokens": tok,
+            "lastSeen": last_seen(derived["lastT"], sample),
         }
         agents.append(agent)
         counts[derived["state"]] = counts.get(derived["state"], 0) + 1

@@ -100,6 +100,15 @@ def _post_tokens(store: Store, body: object, now):
     )
 
 
+def _post_scrape(store: Store, body: object, now):
+    b = _as_dict(body)
+    agent_id = b.get("id")
+    force = b.get("force", False)
+    if not isinstance(force, bool):
+        raise ValidationError("bad_number", "force must be true or false")
+    return commands.scrape(store, agent_id=agent_id, force=force, now=now)
+
+
 def _post_import_tasks(store: Store, body: object, now):
     return commands.import_tasks(store, body, now=now)
 
@@ -156,6 +165,7 @@ _POST_ROUTES = {
     "/api/check": _post_check,
     "/api/phase": _post_phase,
     "/api/tokens": _post_tokens,
+    "/api/scrape": _post_scrape,
     "/api/import-tasks": _post_import_tasks,
     "/api/plan": _post_plan,
     "/api/app": _post_app,
