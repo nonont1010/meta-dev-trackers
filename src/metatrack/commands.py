@@ -328,6 +328,7 @@ def snapshot(store: Store, *, now: datetime) -> dict:
         loc_by_id=loc_by_id,
         root=str(store.root),
         feedback=feedback.snapshot_feedback(store),
+        cache_write_mult=model.cache_write_multiplier(os.environ.get("TRACKER_CACHE_TTL")),
     )
     snap["studio"] = {"mix": studio.mix_from_snapshot(snap), "presetCount": studio.preset_count(store)}
     snap["hash"] = ""

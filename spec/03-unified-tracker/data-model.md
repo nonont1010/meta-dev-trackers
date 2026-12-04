@@ -111,28 +111,41 @@ Last write wins. Matches `gantt-track --tokens`:
 
 Counts are integers `>= 0`. When `contextUsed` is omitted, store `input + cacheRead`.
 
-### Pricing table (pinned from gantt `serve.mjs`, illustrative, not a bill)
+### Pricing table (illustrative list prices, not a bill)
 
-USD per 1,000,000 tokens:
+USD per 1,000,000 tokens. Non-Claude tiers:
 
 | tier | in | cache | out |
 |---|---|---|---|
 | pro | 1.25 | 0.3125 | 10.00 |
 | flash_lite | 0.10 | 0.025 | 0.40 |
 | flash | 0.30 | 0.075 | 2.50 |
-| opus | 15.00 | 1.50 | 75.00 |
-| sonnet | 3.00 | 0.30 | 15.00 |
-| haiku | 0.80 | 0.08 | 4.00 |
-| fable | 3.00 | 0.30 | 15.00 |
 | gpt_oss | 0.15 | 0.0375 | 0.60 |
 
-`resolve_tier(actual, fallback)` checks actual then fallback, lowercase: `gpt-oss` / `gpt_oss` → `gpt_oss`; else first match of `opus`, `sonnet`, `haiku`, `fable`, `pro` or `neon`, `flash_lite` / `flash-lite` / `lite`, `flash`. Else `flash`.
+Claude tiers (shared tracker pricing spec, 2026-11-03; `cache` is the cache-read price):
 
-Context window: 200000 when the model key matches `claude|opus|sonnet|haiku|fable`; 128000 when it matches `gpt-oss` / `gpt_oss`; otherwise 1000000.
+| tier | in | cache | out |
+|---|---|---|---|
+| sonnet-5-5, sonnet-5 | 2.00 | 0.10 | 10.00 |
+| opus-5-5 | 4.00 | 0.20 | 20.00 |
+| opus-5, opus-4-6, opus-4-7, opus-4-8 | 5.00 | 0.50 | 25.00 |
+| fable-5-2, mythos-5-2 | 8.00 | 0.20 | 40.00 |
+| fable-5, fable-5-1 | 10.00 | 1.00 | 50.00 |
+| sonnet-4-6 | 3.00 | 0.30 | 15.00 |
+| haiku-5-5 | 0.10 | 0.01 | 0.50 |
+| haiku-4-5 | 1.00 | 0.10 | 5.00 |
+| opus-4-1, opus-4, opus-3 | 15.00 | 1.50 | 75.00 |
+| sonnet-4-5, sonnet-4, sonnet-3-7, sonnet-3-5 | 3.00 | 0.30 | 15.00 |
+| haiku-3-5 | 0.80 | 0.08 | 4.00 |
+| haiku-3 | 0.25 | 0.03 | 1.25 |
 
-`estCostUsd = round((input * in + cacheRead * cache + output * out) / 1e6, 4)` using the tier rates. `cacheHitPct = round(100 * cacheRead / (input + cacheRead), 1)` or `0` when the denominator is 0.
+`resolve_tier(actual, fallback)` checks actual then fallback, lowercase: `gpt-oss` / `gpt_oss` → `gpt_oss`. Then a Claude id resolves by family and version: drop `[...]` (e.g. `[1m]`), `@...`, a Bedrock `-vN:M` suffix, provider prefixes up to the last `.` or `/`, a leading `claude-`, and a trailing `-YYYYMMDD`; accept `family-M[-m]` and legacy `M[-m]-family`. A bare family label is the current generation (`sonnet` → `sonnet-5-5`, `opus` → `opus-5-5`, `haiku` → `haiku-5-5`, `fable` → `fable-5-2`, `mythos` → `mythos-5-2`). Use the exact row. A version with no row is priced as that family's newest row (the same as the bare label) and the sample gets `priceUnverified: true`; exact rows and bare labels get `false`. A value containing `claude` with no known family moves on to the fallback; if nothing resolves the tier is `null` and `estCostUsd` is `null`. Otherwise first match of `pro` or `neon`, `flash_lite` / `flash-lite` / `lite`, `flash`. Else `flash`.
 
-`tokenSummary` keys: `totals`, `byModel`, `byTask`, `byPhase`, `byRole`. Each row has `input`, `cacheRead`, `output`, `total`, `estCostUsd`. `totals` also has `cacheHitPct`. Task key is the agent id. Phase and role come from the plan (`unplanned` / `unknown` when missing).
+Context window: Claude ids get 1000000 when the family is fable/mythos, the major version is ≥ 5, opus/sonnet ≥ 4.6, or a bare label; other Claude ids (haiku-4-5 and older) and unparseable `claude` ids get 200000. 128000 when the key matches `gpt-oss` / `gpt_oss`; otherwise 1000000.
+
+A token file may carry `cacheWrite` (gantt format) or a raw `cache_creation_input_tokens`; `input` includes those cache writes. `estCostUsd = round((max(0, input - cacheWrite) * in + cacheWrite * in * mult + cacheRead * cache + output * out) / 1e6, 4)` using the tier rates. `mult` is 2.0 (1-hour cache TTL, what Claude Code uses) or 1.25 when `TRACKER_CACHE_TTL=5m`. `cacheHitPct = round(100 * cacheRead / (input + cacheRead), 1)` or `0` when the denominator is 0.
+
+`tokenSummary` keys: `totals`, `byModel`, `byTask`, `byPhase`, `byRole`. Each row has `input`, `cacheRead`, `output`, `total`, `estCostUsd`. `totals` also has `cacheHitPct` and `priceUnverifiedCount` (agents whose sample has `priceUnverified: true`; the web UI then appends "unverified price" to the cost). A row that includes an unpriced sample also has `costUnknown: true`; its `estCostUsd` sums only the priced samples. Task key is the agent id. Phase and role come from the plan (`unplanned` / `unknown` when missing).
 
 ## Snapshot
 
