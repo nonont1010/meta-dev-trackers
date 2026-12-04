@@ -341,3 +341,19 @@ def test_set_app_label_too_long_raises(store):
     with pytest.raises(ValidationError) as exc:
         commands.set_app(store, "", "x" * 41, now=NOW)
     assert exc.value.code == "bad_url"
+
+
+# --- TRACKER_CACHE_TTL picks the cache-write multiplier for snapshots ---
+
+
+@pytest.mark.parametrize("ttl,expected", [(None, 0.8 + 0.6 * 2 * 2.0), ("5m", 0.8 + 0.6 * 2 * 1.25), ("1h", 0.8 + 0.6 * 2 * 2.0)])
+def test_snapshot_cache_write_ttl_env(store, monkeypatch, ttl, expected):
+    if ttl is None:
+        monkeypatch.delenv("TRACKER_CACHE_TTL", raising=False)
+    else:
+        monkeypatch.setenv("TRACKER_CACHE_TTL", ttl)
+    commands.record_event(store, "api", "start", None, "go", now=NOW)
+    store.write_tokens({"agent": "api", "input": 1_000_000, "cacheWrite": 600_000, "cacheRead": 0, "output": 0, "model": "claude-sonnet-5-5"})
+    snap = commands.snapshot(store, now=NOW)
+    tok = next(a for a in snap["agents"] if a["id"] == "api")["tokens"]
+    assert tok["estCostUsd"] == round(expected, 4)

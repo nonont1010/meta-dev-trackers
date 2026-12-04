@@ -154,52 +154,174 @@ def derive_agent(events: list[dict]) -> dict:
 # Pricing / tokens
 # ---------------------------------------------------------------------------
 
+# Claude rows: USD per 1M tokens (in / cache-read / out), pricing spec 2026-11-03.
+_CLAUDE_ROWS = {
+    "sonnet-5-5": (2.00, 0.10, 10.00),
+    "sonnet-5": (2.00, 0.10, 10.00),
+    "opus-5-5": (4.00, 0.20, 20.00),
+    "opus-5": (5.00, 0.50, 25.00),
+    "opus-4-6": (5.00, 0.50, 25.00),
+    "opus-4-5": (5.00, 0.50, 25.00),
+    "opus-4-7": (5.00, 0.50, 25.00),
+    "opus-4-8": (5.00, 0.50, 25.00),
+    "fable-5-2": (8.00, 0.20, 40.00),
+    "mythos-5-2": (8.00, 0.20, 40.00),
+    "fable-5": (10.00, 1.00, 50.00),
+    "fable-5-1": (10.00, 1.00, 50.00),
+    "sonnet-4-6": (3.00, 0.30, 15.00),
+    "haiku-5-5": (0.10, 0.01, 0.50),
+    "haiku-4-5": (1.00, 0.10, 5.00),
+    "opus-4-1": (15.00, 1.50, 75.00),
+    "opus-4": (15.00, 1.50, 75.00),
+    "opus-3": (15.00, 1.50, 75.00),
+    "sonnet-4-5": (3.00, 0.30, 15.00),
+    "sonnet-4": (3.00, 0.30, 15.00),
+    "sonnet-3-7": (3.00, 0.30, 15.00),
+    "sonnet-3-5": (3.00, 0.30, 15.00),
+    "haiku-3-5": (0.80, 0.08, 4.00),
+    "haiku-3": (0.25, 0.03, 1.25),
+}
+
 MODEL_PRICING = {
     "pro": {"in": 1.25, "cache": 0.3125, "out": 10.00},
     "flash_lite": {"in": 0.10, "cache": 0.025, "out": 0.40},
     "flash": {"in": 0.30, "cache": 0.075, "out": 2.50},
-    "opus": {"in": 15.00, "cache": 1.50, "out": 75.00},
-    "sonnet": {"in": 3.00, "cache": 0.30, "out": 15.00},
-    "haiku": {"in": 0.80, "cache": 0.08, "out": 4.00},
-    "fable": {"in": 3.00, "cache": 0.30, "out": 15.00},
     "gpt_oss": {"in": 0.15, "cache": 0.0375, "out": 0.60},
+    **{k: {"in": i, "cache": c, "out": o} for k, (i, c, o) in _CLAUDE_ROWS.items()},
 }
 
+_CLAUDE_FAMILIES = ("opus", "sonnet", "haiku", "fable", "mythos")
+_CURRENT_GEN = {
+    "sonnet": "sonnet-5-5",
+    "opus": "opus-5-5",
+    "haiku": "haiku-5-5",
+    "fable": "fable-5-2",
+    "mythos": "mythos-5-2",
+}
+_FAMILY_RE = "|".join(_CLAUDE_FAMILIES)
+_NEW_STYLE = re.compile(rf"^({_FAMILY_RE})(?:-(\d+)(?:-(\d{{1,2}}))?)?(?:-|$)")
+_LEGACY_STYLE = re.compile(rf"^(\d+)(?:-(\d{{1,2}}))?-({_FAMILY_RE})(?:-|$)")
 
-def resolve_tier(actual: str, fallback: str) -> str:
+CACHE_WRITE_MULT_1H = 2.0
+CACHE_WRITE_MULT_5M = 1.25
+
+
+def cache_write_multiplier(ttl: str | None) -> float:
+    """Cache-write price multiplier for a TRACKER_CACHE_TTL value: `5m` -> 1.25, else 2.0 (1h)."""
+    return CACHE_WRITE_MULT_5M if (ttl or "").strip().lower() == "5m" else CACHE_WRITE_MULT_1H
+
+
+def _claude_parse(model_id: str) -> tuple[str, tuple[int, int] | None] | None:
+    """(family, (major, minor) or None for a bare label), or None when no Claude family parses."""
+    v = str(model_id or "").strip().lower()
+    v = v.split("[", 1)[0].split("@", 1)[0]
+    v = re.sub(r"-v\d+(:\d+)?$", "", v)
+    v = re.split(r"[./]", v)[-1]
+    if v.startswith("claude-"):
+        v = v[len("claude-"):]
+    v = re.sub(r"-\d{8}$", "", v)
+    m = _NEW_STYLE.match(v)
+    if m:
+        fam, major, minor = m.group(1), m.group(2), m.group(3)
+    else:
+        m = _LEGACY_STYLE.match(v)
+        if not m:
+            return None
+        major, minor, fam = m.group(1), m.group(2), m.group(3)
+    if major is None:
+        return fam, None
+    return fam, (int(major), int(minor or 0))
+
+
+def _claude_tier(model_id: str) -> tuple[str, bool] | None:
+    """(pricing key, unverified). An unlisted version of a known family is priced as the
+    family's newest listed row and flagged unverified. None when no Claude family parses."""
+    parsed = _claude_parse(model_id)
+    if parsed is None:
+        return None
+    fam, ver = parsed
+    if ver is None:
+        return _CURRENT_GEN[fam], False
+    key = f"{fam}-{ver[0]}" + (f"-{ver[1]}" if ver[1] else "")
+    if key in _CLAUDE_ROWS:
+        return key, False
+    return _CURRENT_GEN[fam], True
+
+
+def price_unverified(actual: str, fallback: str) -> bool:
+    """True when resolve_tier priced a Claude id by its family's newest row (version not listed)."""
+    for val in (actual, fallback):
+        if not val:
+            continue
+        v = str(val).lower()
+        if "gpt-oss" in v or "gpt_oss" in v:
+            return False
+        claude = _claude_tier(v)
+        if claude:
+            return claude[1]
+        if "claude" in v:
+            continue
+        return False
+    return False
+
+
+def resolve_tier(actual: str, fallback: str) -> str | None:
+    """Pricing key for actual, else fallback. Claude ids resolve by family and version.
+
+    Returns None for an unpriceable Claude id (e.g. `claude-unknown`) with no usable fallback.
+    """
+    unpriced = False
     for val in (actual, fallback):
         if not val:
             continue
         v = str(val).lower()
         if "gpt-oss" in v or "gpt_oss" in v:
             return "gpt_oss"
-        if "opus" in v:
-            return "opus"
-        if "sonnet" in v:
-            return "sonnet"
-        if "haiku" in v:
-            return "haiku"
-        if "fable" in v:
-            return "fable"
+        claude = _claude_tier(v)
+        if claude:
+            return claude[0]
+        if "claude" in v:
+            unpriced = True
+            continue
         if "pro" in v or "neon" in v:
             return "pro"
         if "flash_lite" in v or "flash-lite" in v or "lite" in v:
             return "flash_lite"
         if "flash" in v:
             return "flash"
-    return "flash"
+    return None if unpriced else "flash"
 
 
 def _context_window(model_key: str) -> int:
     v = (model_key or "").lower()
-    if re.search(r"claude|opus|sonnet|haiku|fable", v):
+    parsed = _claude_parse(v)
+    if parsed is not None:
+        fam, ver = parsed
+        if ver is None or fam in ("fable", "mythos") or ver[0] >= 5:
+            return 1000000
+        if fam in ("opus", "sonnet") and ver >= (4, 6):
+            return 1000000
+        return 200000
+    if "claude" in v:
         return 200000
     if re.search(r"gpt-oss|gpt_oss", v):
         return 128000
     return 1000000
 
 
-def token_stats(sample: dict, plan_model: str) -> dict:
+def _count(sample: dict, *keys: str) -> int:
+    for k in keys:
+        val = sample.get(k)
+        if isinstance(val, bool):
+            continue
+        if isinstance(val, (int, float)) and val >= 0:
+            return int(val)
+    return 0
+
+
+def token_stats(sample: dict, plan_model: str, *, cache_write_mult: float = CACHE_WRITE_MULT_1H) -> dict:
+    """`input` includes cache writes (gantt token-file format). `cacheWrite` (or a raw
+    `cache_creation_input_tokens`) is priced at input rate x cache_write_mult."""
     actual = sample.get("model") or ""
     tier = resolve_tier(actual, plan_model)
     effective_model = actual or plan_model or ""
@@ -207,28 +329,40 @@ def token_stats(sample: dict, plan_model: str) -> dict:
 
     input_t = int(sample.get("input") or 0)
     cache = int(sample.get("cacheRead") or 0)
+    cache_write = _count(sample, "cacheWrite", "cache_creation_input_tokens")
     output = int(sample.get("output") or 0)
     context_used = sample.get("contextUsed")
     if context_used is None:
         context_used = input_t + cache
 
-    rates = MODEL_PRICING[tier]
-    est_cost = round(
-        (input_t * rates["in"] + cache * rates["cache"] + output * rates["out"]) / 1e6,
-        4,
-    )
+    if tier is None:
+        est_cost = None
+    else:
+        rates = MODEL_PRICING[tier]
+        est_cost = round(
+            (
+                max(0, input_t - cache_write) * rates["in"]
+                + cache_write * rates["in"] * cache_write_mult
+                + cache * rates["cache"]
+                + output * rates["out"]
+            )
+            / 1e6,
+            4,
+        )
     denom = input_t + cache
     cache_hit = round(100 * cache / denom, 1) if denom else 0
 
     return {
         "input": input_t,
         "cacheRead": cache,
+        "cacheWrite": cache_write,
         "output": output,
         "contextUsed": context_used,
         "model": actual or plan_model or "",
         "tier": tier,
         "contextWindow": window,
         "estCostUsd": est_cost,
+        "priceUnverified": price_unverified(actual, plan_model),
         "cacheHitPct": cache_hit,
     }
 
@@ -270,10 +404,14 @@ def token_summary(agents: list[dict]) -> dict:
             row["cacheRead"] += cache
             row["output"] += out
             row["total"] += total
-            row["estCostUsd"] = round(row["estCostUsd"] + cost, 4)
+            if cost is None:
+                row["costUnknown"] = True
+            else:
+                row["estCostUsd"] = round(row["estCostUsd"] + cost, 4)
 
     denom = totals["input"] + totals["cacheRead"]
     totals["cacheHitPct"] = round(100 * totals["cacheRead"] / denom, 1) if denom else 0
+    totals["priceUnverifiedCount"] = sum(1 for a in agents if (a.get("tokens") or {}).get("priceUnverified"))
 
     return {"totals": totals, "byModel": by_model, "byTask": by_task, "byPhase": by_phase, "byRole": by_role}
 
@@ -303,6 +441,7 @@ def reduce_snapshot(
     root: str,
     feedback: list | None = None,
     studio: dict | None = None,
+    cache_write_mult: float = CACHE_WRITE_MULT_1H,
 ) -> dict:
     has_plan = plan is not None
     plan = plan or {}
@@ -349,7 +488,7 @@ def reduce_snapshot(
             in_plan = False
 
         sample = tokens_by_agent.get(aid)
-        tok = token_stats(sample, model_name) if sample else None
+        tok = token_stats(sample, model_name, cache_write_mult=cache_write_mult) if sample else None
 
         agent = {
             "id": aid,

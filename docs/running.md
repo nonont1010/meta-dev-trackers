@@ -68,6 +68,7 @@ Help is `meta-track --help`. Putting `--help` after `serve` is parsed as a serve
 | `PYTHON` | Interpreter used by `bin/meta-track`. Default `python3`. |
 | `TRACKER_ROOT` | Project directory when `--root` is omitted. |
 | `TRACKER_NOW` | Clock override, `YYYY-MM-DDTHH:MM:SS.mmmZ`. Tests set this so hashes match. |
+| `TRACKER_CACHE_TTL` | `5m` prices cache writes at 1.25 × input; `1h` or unset uses 2.0. |
 
 ## Exit codes
 
