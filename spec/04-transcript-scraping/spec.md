@@ -96,6 +96,10 @@ The token sample gains optional keys. Older readers ignore them.
 - `--here` keeps only sessions whose `workspace` realpath equals `<root>` or is under it.
 - A missing home is an empty list. A home that exists but fails to read adds `{harness, code}` to `errors` (`db_locked`, `db_unreadable`, `dir_unreadable`). The error is not hidden.
 
+- Antigravity `updatedAt` comes from SQLite datetimes with nanoseconds, cut to microseconds before parsing. Rows whose id fails the session regex are dropped. The DB timeout is `transcripts.DB_TIMEOUT`.
+- Claude rows have `active: null` and `parent: ""`. With `--here`, a project dir is opened only when its name starts with the root path slug (every non-alphanumeric character becomes `-`, as Claude names them). The `cwd` check then confirms the match.
+- `limit` is clamped to 1..500. The CLI prints `updatedAt harness session [active] workspace title` and writes errors to stderr.
+
 `link_session(store, agent_id, harness, session, *, now)` sets `harness` and `session` on the plan agent and removes `transcript`. It reuses the plan lock and `os.replace`. An unknown agent is `NotFound` `unknown_agent`.
 
 ## Still out
@@ -145,7 +149,7 @@ New bindings, added to the existing table:
 | `GET /api/sessions?here=1` | | `list_sessions` |
 | `POST /api/link` | `{id, harness, session}` | `link_session` |
 
-Same-origin only. `previewOrigins` from Wave D does **not** apply to these routes.
+Same-origin only. `previewOrigins` from Wave D does **not** apply to these routes. A POST to `/api/scrape` or `/api/link` with an `Origin` that is not `http(s)://<Host>` is 403 `bad_origin`. A request with no `Origin` (CLI, curl) is allowed.
 
 ## CLI
 

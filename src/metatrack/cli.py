@@ -44,6 +44,8 @@ _SUBCOMMAND_WORDS = frozenset(
         "preset",
         "feedback",
         "scrape",
+        "sessions",
+        "link",
         "--init",
         "--check",
         "--phase",
@@ -90,6 +92,8 @@ Commands:
   feedback add TEXT [--target SEL]
   feedback ack ID
   scrape [ID] [--force]    transcript token counts (TRACKER_AGY_HOME, TRACKER_CLAUDE_HOMES)
+  sessions [--here]        recent Antigravity and Claude Code sessions
+  link ID --harness antigravity|claude --session SESSION
   serve [--host HOST] [--port PORT]
   tui, gui
 
@@ -207,6 +211,14 @@ def _emit_result(result: object, *, use_json: bool) -> None:
     if "feedback" in result and isinstance(result["feedback"], list):
         for row in result["feedback"]:
             print(f"{row.get('id', '')} {row.get('status', '')} {row.get('text', '')}")
+        return
+    if "sessions" in result and isinstance(result["sessions"], list):
+        for row in result["sessions"]:
+            flag = " active" if row.get("active") else ""
+            print(f"{row.get('updatedAt') or '-'} {row['harness']} {row['session']}{flag} "
+                  f"{row.get('workspace') or '-'} {row.get('title') or ''}".rstrip())
+        for err in result.get("errors", []):
+            print(f"error {err['harness']} {err['code']}", file=sys.stderr)
         return
     if "written" in result and "skipped" in result:
         for aid in result["written"]:
@@ -425,6 +437,28 @@ def _dispatch(store: Store, use_json: bool, rest: list[str]) -> int:
             if len(rest) > 1:
                 raise ValidationError("bad_id", "scrape takes at most one agent id")
             result = commands.scrape(store, agent_id=rest[0] if rest else None, force=force, now=now)
+            _emit_result(result, use_json=use_json)
+            return 0
+
+        elif cmd == "sessions":
+            rest = list(args)
+            here = "--here" in rest
+            rest = [a for a in rest if a != "--here"]
+            if rest:
+                raise ValidationError("bad_id", f"unexpected argument {rest[0]!r}")
+            result = commands.list_sessions(store, here=here)
+            _emit_result(result, use_json=use_json)
+            return 0
+
+        elif cmd == "link":
+            rest = list(args)
+            harness = _take_opt(rest, "--harness")
+            session = _take_opt(rest, "--session")
+            if len(rest) != 1 or not harness or not session:
+                raise ValidationError("bad_id", "link requires ID --harness H --session S")
+            result = commands.link_session(store, rest[0], harness, session, now=now)
+            if not use_json:
+                print(f"{rest[0]} linked {harness} {session}")
 
         elif cmd == "feedback":
             if args and args[0] == "ack":

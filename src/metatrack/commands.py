@@ -406,3 +406,17 @@ def scrape(
     if homes is None:
         homes = transcripts.homes_from_env(os.environ)
     return transcripts.scrape(store, agent_id=agent_id, force=force, homes=homes, now=now)
+
+
+def list_sessions(
+    store: Store, *, here: bool = False, limit: int = 50, homes: transcripts.Homes | None = None
+) -> dict:
+    """Wave E. Recent harness sessions; see transcripts.list_sessions."""
+    if homes is None:
+        homes = transcripts.homes_from_env(os.environ)
+    return transcripts.list_sessions(homes=homes, root=store.root, here=here, limit=limit)
+
+
+def link_session(store: Store, agent_id: str, harness: str, session: str, *, now: datetime) -> dict:
+    """Wave E. Set harness and session on a plan agent."""
+    return transcripts.link_session(store, agent_id, harness, session, now=now)

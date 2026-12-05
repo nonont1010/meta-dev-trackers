@@ -12,7 +12,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from metatrack import commands, feedback as feedback_log
 from metatrack.clock import system_now
@@ -109,6 +109,16 @@ def _post_scrape(store: Store, body: object, now):
     return commands.scrape(store, agent_id=agent_id, force=force, now=now)
 
 
+def _post_link(store: Store, body: object, now):
+    b = _as_dict(body)
+    return commands.link_session(store, b.get("id"), b.get("harness"), b.get("session"), now=now)
+
+
+# Routes that read the home directory or rewrite agent links. A cross-origin
+# page never reaches them, and previewOrigins does not apply.
+_SAME_ORIGIN_ONLY = frozenset({"/api/scrape", "/api/link"})
+
+
 def _post_import_tasks(store: Store, body: object, now):
     return commands.import_tasks(store, body, now=now)
 
@@ -166,6 +176,7 @@ _POST_ROUTES = {
     "/api/phase": _post_phase,
     "/api/tokens": _post_tokens,
     "/api/scrape": _post_scrape,
+    "/api/link": _post_link,
     "/api/import-tasks": _post_import_tasks,
     "/api/plan": _post_plan,
     "/api/app": _post_app,
@@ -240,6 +251,10 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send_json(200, commands.list_presets(store))
             elif path == "/api/feedback":
                 self._send_json(200, commands.list_feedback(store))
+            elif path == "/api/sessions":
+                query = parse_qs(urlsplit(self.path).query)
+                here = query.get("here", ["0"])[-1] in ("1", "true")
+                self._send_json(200, commands.list_sessions(store, here=here))
             elif path == "/studio.js":
                 self._serve_resource("studio.js", "text/javascript; charset=utf-8")
             elif path == "/sidekick.js":
@@ -374,6 +389,12 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_error(404, "not_found", "no such route")
             return
         self._cors_origin = None
+        if path in _SAME_ORIGIN_ONLY:
+            origin = self.headers.get("Origin")
+            host = self.headers.get("Host") or ""
+            if origin and origin not in (f"http://{host}", f"https://{host}"):
+                self._send_tracker_error(ValidationError("bad_origin", "origin is not allowed"))
+                return
         if path in ("/api/feedback", "/api/feedback/ack"):
             try:
                 self._cors_origin = self._allow_origin(store)

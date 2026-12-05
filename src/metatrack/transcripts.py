@@ -352,3 +352,192 @@ def scrape(store, *, agent_id: str | None = None, force: bool = False,
 
     snap = commands.snapshot(store, now=now)
     return {"written": written, "unchanged": unchanged, "skipped": skipped, "snapshotHash": snap["hash"]}
+
+
+# -- sessions ---------------------------------------------------------------
+
+DB_TIMEOUT = 2.0
+_HEAD_BYTES = 64 * 1024
+_DB_SCAN_ROWS = 500
+_FRACTION_RE = re.compile(r"(\.\d{6})\d+")
+_AGY_SQL = """
+    SELECT s.conversation_id, s.title, s.last_modified_time, s.workspace_uris, s.status,
+           COALESCE(NULLIF(s.parent_conversation_id, ''), p.parent_id, '')
+    FROM conversation_summaries s
+    LEFT JOIN conversation_parents p ON s.conversation_id = p.conversation_id
+    ORDER BY s.last_modified_time DESC
+    LIMIT ?
+"""
+
+
+def _session_time(value: object) -> str | None:
+    """SQLite datetimes carry nanoseconds; fromisoformat before 3.12 takes 6 digits."""
+    if not isinstance(value, str):
+        return None
+    return _norm_time(_FRACTION_RE.sub(r"\1", value.strip()))
+
+
+def _workspace(raw: object) -> str:
+    from urllib.parse import unquote
+
+    val = raw.strip() if isinstance(raw, str) else ""
+    if val.startswith("["):
+        try:
+            arr = json.loads(val)
+            val = next((x for x in arr if isinstance(x, str) and x.strip()), "")
+        except (json.JSONDecodeError, TypeError):
+            val = ""
+    if val.startswith("file://"):
+        val = unquote(val[len("file://"):])
+    return val
+
+
+def _under(workspace: str, root_real: str) -> bool:
+    import os
+
+    if not workspace:
+        return False
+    real = os.path.realpath(workspace)
+    return real == root_real or real.startswith(root_real.rstrip("/") + "/")
+
+
+def _agy_sessions(homes: Homes, errors: list) -> list[dict]:
+    import sqlite3
+
+    db = homes.agy / "conversation_summaries.db"
+    if not (db.exists() or db.is_symlink()):
+        return []
+    try:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=DB_TIMEOUT)
+        try:
+            rows = con.execute(_AGY_SQL, (_DB_SCAN_ROWS,)).fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error as exc:
+        code = "db_locked" if "locked" in str(exc).lower() else "db_unreadable"
+        errors.append({"harness": "antigravity", "code": code})
+        return []
+    out = []
+    for cid, title, modified, ws, status, parent in rows:
+        if not isinstance(cid, str) or not SESSION_RE.match(cid) or cid in (".", ".."):
+            continue
+        out.append({
+            "harness": "antigravity",
+            "session": cid,
+            "title": title if isinstance(title, str) else "",
+            "updatedAt": _session_time(modified),
+            "active": status == "CASCADE_RUN_STATUS_RUNNING",
+            "parent": parent if isinstance(parent, str) else "",
+            "workspace": _workspace(ws),
+        })
+    return out
+
+
+def _claude_head(path: Path) -> str:
+    """cwd from the first 64 KiB. Message text is parsed but never kept."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(_HEAD_BYTES)
+    except OSError:
+        return ""
+    for line in head.split(b"\n")[:-1] if len(head) == _HEAD_BYTES else head.split(b"\n"):
+        try:
+            obj = json.loads(line)
+        except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+            continue
+        if isinstance(obj, dict) and isinstance(obj.get("cwd"), str):
+            return obj["cwd"]
+    return ""
+
+
+def _claude_sessions(homes: Homes, root_real: str, here: bool, limit: int, errors: list) -> list[dict]:
+    slug = re.sub(r"[^A-Za-z0-9]", "-", root_real)
+    candidates: list[tuple[float, Path]] = []
+    for home in homes.claude:
+        projects = home / "projects"
+        if not (projects.exists() or projects.is_symlink()):
+            continue
+        try:
+            dirs = [d for d in projects.iterdir() if d.is_dir()]
+        except OSError:
+            errors.append({"harness": "claude", "code": "dir_unreadable"})
+            continue
+        for d in dirs:
+            # Claude names a project dir after its cwd with every non-alphanumeric
+            # turned into '-'. With --here that prefix rules out most dirs unread.
+            if here and not d.name.startswith(slug):
+                continue
+            try:
+                files = [p for p in d.iterdir() if p.suffix == ".jsonl" and p.is_file()]
+            except OSError:
+                errors.append({"harness": "claude", "code": "dir_unreadable"})
+                continue
+            for p in files:
+                if not SESSION_RE.match(p.stem):
+                    continue
+                try:
+                    candidates.append((p.stat().st_mtime, p))
+                except OSError:
+                    continue
+    candidates.sort(key=lambda x: x[0], reverse=True)
+    out = []
+    for mtime, p in candidates:
+        cwd = _claude_head(p)
+        if here and not _under(cwd, root_real):
+            continue
+        out.append({
+            "harness": "claude",
+            "session": p.stem,
+            "title": "",
+            "updatedAt": timestr(datetime.fromtimestamp(mtime, tz=timezone.utc)),
+            "active": None,
+            "parent": "",
+            "workspace": cwd,
+        })
+        if len(out) >= limit:
+            break
+    return out
+
+
+def list_sessions(*, homes: Homes, root: Path, here: bool = False, limit: int = 50) -> dict:
+    """Recent Antigravity and Claude Code sessions, newest first.
+
+    Returns ids, times, workspace paths, and Antigravity's own titles. No
+    message text. A home that exists but cannot be read is listed in errors.
+    """
+    import os
+
+    limit = max(1, min(int(limit), 500))
+    root_real = os.path.realpath(str(root))
+    errors: list[dict] = []
+    rows = _agy_sessions(homes, errors)
+    if here:
+        rows = [r for r in rows if _under(r["workspace"], root_real)]
+    rows += _claude_sessions(homes, root_real, here, limit, errors)
+    rows.sort(key=lambda r: r["updatedAt"] or "", reverse=True)
+    return {"sessions": rows[:limit], "errors": errors}
+
+
+def link_session(store, agent_id: str, harness: str, session: str, *, now: datetime) -> dict:
+    """Point a plan agent at a harness session. Drops any older transcript link."""
+    from . import commands
+    from .errors import NotFound
+    from .model import validate_id
+
+    validate_id(agent_id, field="agent")
+    if harness not in HARNESSES:
+        raise ValidationError("bad_harness", "harness must be antigravity or claude")
+    session = _check_session(session)
+    plan = store.load_plan()
+    if plan is None:
+        raise NotFound("no_plan", "no plan.json; run init first")
+    for agent in plan.get("agents", []) or []:
+        if isinstance(agent, dict) and agent.get("id") == agent_id:
+            agent.pop("transcript", None)
+            agent.pop("conversationId", None)
+            agent["harness"] = harness
+            agent["session"] = session
+            store.save_plan(plan)
+            snap = commands.snapshot(store, now=now)
+            return {"agent": agent, "snapshotHash": snap["hash"]}
+    raise NotFound("unknown_agent", f"agent {agent_id} is not in the plan")
