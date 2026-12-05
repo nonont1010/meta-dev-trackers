@@ -814,7 +814,8 @@ function recRender(st) {
   if (!st.recording) loadRecordings();
 }
 
-(function () {
+// studio.js loads after this script, so wire the recorder once every script has run.
+document.addEventListener("DOMContentLoaded", function () {
   var S = window.metatrackStudio;
   if (!S || !S.recorder) return;
   S.recorder.onchange = recRender;
@@ -846,7 +847,7 @@ function recRender(st) {
   recLoadConfig(true);
   loadRecordings();
   recRender(S.recorder.state());
-})();
+});
 
 function loadBook() {
   fetch("/api/docs").then(function (r) { return r.json(); }).then(function (data) {
