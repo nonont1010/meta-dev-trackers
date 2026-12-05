@@ -39,6 +39,8 @@ A good run prints `PASS <n>/<n> <seconds>s`.
 | GUI | `bin/meta-track gui` | Tk. Use a Python that imports tkinter |
 | Web | `bin/meta-track serve` | `http://127.0.0.1:4780/` |
 
+Agents on other machines report through `ssh -R` and `meta-track --url`, and `meta-track hosts --tree` shows where each one runs. See [how-to](docs/how-to.md#track-agents-on-another-machine).
+
 ## Docs
 
 Browse the site from a checkout at [docs/index.html](docs/index.html), or on GitHub Pages at <https://nonont1010.github.io/meta-dev-trackers/>.
@@ -61,6 +63,7 @@ Browse the site from a checkout at [docs/index.html](docs/index.html), or on Git
 | `tests/` | smoke through security |
 | `scripts/verify.sh` | One-line gate |
 | `docs/` | Guides and the Pages site |
+| `spec/05-build-topology/` | Wave F, hosts and remote work |
 | `spec/06-recording/` | Wave G, studio recording |
 | `spec/03-unified-tracker/` | The implementation contract |
 | `assets/logo.svg` | Square mark |

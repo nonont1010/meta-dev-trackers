@@ -222,7 +222,21 @@ meta-track --url URL <any command>      # client mode; TRACKER_URL also works
    - `event` and `set` stamp `host` from the CLI. `POST /api/event` and `POST /api/set` take an optional `host` in the body, so CLI and HTTP still give equal hashes. Step 3's `X-Tracker-Host` header fills it for client mode.
    - Imported tasks keep `host` (an id) and `target` (`^[a-z0-9]{1,16}-[a-z0-9_]{1,16}$`, error `bad_target`).
    - Files in `.tracker/hosts/` whose `id` does not match the file name are ignored.
-3. Client mode and `/api/host` (TC-REM01–03, TC-P06).
-4. `host scan` (TC-SCAN01–02).
-5. Remote `scrape` (TC-REM04). This needs Wave E step 2.
-6. Surfaces and docs. Full `scripts/verify.sh`.
+3. Client mode and `/api/host` (TC-REM01–03, TC-P06). Built. Decisions made while building:
+   - `POST /api/host` takes `{host}`. `remote` and `via` come only from the `X-Tracker-Remote` header (`ssh-tunnel`), never from the body.
+   - `POST /api/event` and `POST /api/set` use `X-Tracker-Host` when the body has no `host`.
+   - Client mode uses `urllib` with no proxy and no redirects (a redirect is `bad_url`). A response is capped at 64 MiB. `--allow-insecure-url` warns on every call.
+   - Commands that need the local machine give `not_remote`: `init`, `plan`, `serve`, `tui`, `gui`, `docs`, `preset`, `recordings`. `sessions` lists this machine's sessions and sends nothing.
+4. `host scan` (TC-SCAN01–02). Built (library and `commands.scan_host`; CLI wiring separate). Decisions made while building:
+   - `Runner.run(argv, timeout) -> (code, stdout)` raises `FileNotFoundError` (skipped) or `TimeoutError`. `SubprocessRunner` is the only code that imports `subprocess`.
+   - `hosts.scan_host` writes nothing; `commands.scan_host` registers each result with `via: "local"` and defaults the parent to the local host id.
+   - docker gives os (and arch when `os/arch` is returned) from `inspect {{.Platform}}`; podman gives no arch. A VM's arch comes from the `<type arch=...>` in `virsh dumpxml`, read with a regex, not an XML parser. VMs get `virt: "kvm"`.
+   - A failed `inspect` or `dumpxml` is reported once and the host is still registered with `arch: "unknown"`. Rows with unusable ids add `bad_output`. At most 256 rows per tool.
+5. Remote `scrape` (TC-REM04). Built. Decisions made while building:
+   - `scrape` was split into `read_counts` (client side, reads the transcript) and `accept_samples` (server side). Both keep the manual and unchanged rules.
+   - The client asks `GET /api/scrape/links` for the linked agents, parses on the remote machine, and posts only counts to `POST /api/scrape/samples`.
+   - A post holds at most 1000 samples. Each sample is checked: a bad one is `bad_sample`. An agent not in the plan is skipped as `unknown_agent`.
+6. Surfaces and docs. Full `scripts/verify.sh`. Built. Decisions made while building:
+   - TUI key `H` shows the host tree. The GUI `topology` button opens a window with a `ttk.Treeview`. The web page has a Hosts panel (`id="hosts"`). `show` has a host column after the state.
+   - The `topology` binding is a GUI button, not a tab.
+   - Docs: `running.md`, `how-to.md`, `architecture.md`, `TESTING.md`, the user manual, and the contract and data model were updated.

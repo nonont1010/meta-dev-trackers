@@ -10,6 +10,7 @@ Compatible with swarm-tracker `PROTOCOL.md` (`46ab9b8`) and gantt-swarm-tracker 
   events/<agentId>.jsonl
   checks/<name>.json
   tokens/<agentId>.json
+  hosts/<hostId>.json       # Wave F: one record per host; see spec/05-build-topology
   recording.json            # Wave G: only changed recording limits; missing keys take defaults
   recordings/<id>/          # Wave G: meta.json, audio/NNNNNN.<ext>, shots/NNNNNN.<ext>, states.jsonl
   loc-history.json          # tolerated if an older server wrote it; this milestone does not append to it
@@ -56,7 +57,7 @@ Agent ids, phase ids, and check names must match `ID_RE` or the command raises `
 
 Agents may also carry a transcript link (Wave E): `harness` (`antigravity` or `claude`) with `session`, or the older `transcript` (a path relative to the root) or `conversationId` (Antigravity). `link` writes `harness` and `session` and removes the other two.
 
-Wave F: agents may carry `host` (a host id, where the agent is meant to run) and `target` (a platform tuple such as `linux-aarch64`). Events may carry `host`. The CLI fills it from `TRACKER_HOST` or the short hostname. Host records are in `hosts/<id>.json` (see `spec/05-build-topology/spec.md`).
+Wave F: agents may carry `host` (a host id, where the agent is meant to run) and `target` (a platform tuple such as `linux-aarch64`). Events may carry `host`. The CLI fills it from `TRACKER_HOST` or the short hostname. The server fills `host` from `X-Tracker-Host` when a client-mode event has none. Host records are in `hosts/<id>.json` (see `spec/05-build-topology/spec.md`).
 
 Unknown keys on plan, phase, and agent objects are preserved on save (`extras: dict` round-trips). `kind` defaults to `agent` when missing so old plans load. `wave` defaults to `null`.
 
@@ -119,7 +120,7 @@ Last write wins. Matches `gantt-track --tokens`:
 
 Counts are integers `>= 0`. When `contextUsed` is omitted, store `input + cacheRead`.
 
-Wave E adds `source`: `"manual"` from `tokens`, `"transcript"` from `scrape`. A sample without it reads as manual. `scrape` never replaces a manual sample unless forced. A transcript sample also has `turns`, `contextPeak`, and `lastAt` (the last turn's time). Only counts, the model name, and times are stored, never transcript text.
+Wave E adds `source`: `"manual"` from `tokens`, `"transcript"` from `scrape`. A sample without it reads as manual. `scrape` never replaces a manual sample unless forced. A transcript sample also has `turns`, `contextPeak`, and `lastAt` (the last turn's time). Only counts, the model name, and times are stored, never transcript text. A remote `scrape` parses the transcript on the remote machine and posts only these counts (`POST /api/scrape/samples`, at most 1000 per post).
 
 ### Pricing table (illustrative list prices, not a bill)
 

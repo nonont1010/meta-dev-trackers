@@ -74,6 +74,9 @@ Unified build/swarm tracker CLI. Persistence lives under <root>/.tracker/.
 Global options (before or after the subcommand):
   --root DIR   project root (else $TRACKER_ROOT, else cwd)
   --json       print the command result as JSON on stdout
+  --url URL    client mode: send commands to a tracker server (else $TRACKER_URL).
+               Loopback only (reach a remote server through `ssh -R`).
+  --allow-insecure-url  allow a non-loopback URL; warns on every call
   -h, --help   show this help and exit
 
 Commands:
@@ -102,6 +105,7 @@ Commands:
   host register [--as ID] [--parent ID] [--label TEXT]
   host add ID --kind cloud|metal|vm|container [--parent ID] [--label TEXT]
   host rm ID
+  host scan [--parent ID]  register running docker/podman containers and libvirt VMs
   hosts [--tree]           registered hosts, or the host tree with agents
   record start [--label TEXT] | stop | status | tick
   record config [--max-hours H] [--max-mb N] [--total-gb N] [--audio on|off] [--bitrate N]
@@ -109,7 +113,8 @@ Commands:
                 [--shot-every N] [--shot-width N] [--shot-quality Q] [--shot-max-kb N] [--reset]
   recordings               list recordings, newest first
   recordings rm ID
-  serve [--host HOST] [--port PORT] [--scrape-every SECONDS]
+  serve [--host HOST] [--port PORT] [--scrape-every SECONDS] [--allow-host NAME]...
+                           --allow-host: extra Host header name to accept (DNS-rebinding guard)
   tui, gui
 
 Gantt-style aliases: --init, --check, --phase, --tokens.
@@ -206,7 +211,8 @@ def _emit_result(result: object, *, use_json: bool) -> None:
     if "agents" in result:
         for agent in result["agents"]:
             print(
-                f"{agent['id']} {agent['buildState']} {agent['name']} {agent.get('lastMsg', '')}"
+                f"{agent.get('id')} {agent.get('buildState')} {agent.get('host') or '-'} "
+                f"{agent.get('name')} {agent.get('lastMsg', '')}"
             )
         return
     if "content" in result:
@@ -556,6 +562,13 @@ def _dispatch(store: Store, use_json: bool, rest: list[str]) -> int:
                     raise ValidationError("bad_host", "host add requires ID and --kind")
                 result = commands.add_host(store, rest[0], kind, parent=parent, label=label, now=now)
                 line = f"{rest[0]} added {kind}"
+            elif action == "scan":
+                parent = _take_opt(rest, "--parent")
+                if rest:
+                    raise ValidationError("bad_host", f"unexpected argument {rest[0]!r}")
+                result = commands.scan_host(store, parent=parent, now=now)
+                line = "\n".join([f"{h} registered" for h in result["hosts"]]
+                                  + [f"error {e['tool']} {e['code']}" for e in result["errors"]]) or "nothing found"
             elif action == "rm":
                 if len(rest) != 1:
                     raise ValidationError("bad_host", "host rm requires ID")
@@ -679,6 +692,9 @@ def _dispatch(store: Store, use_json: bool, rest: list[str]) -> int:
 
         elif cmd == "serve":
             every_raw = _take_opt(args, "--scrape-every")
+            allow_hosts = []
+            while (extra := _take_opt(args, "--allow-host")) is not None:
+                allow_hosts.append(extra)
             host, port = parse_serve_bind(args)
             from metatrack.web import SCRAPE_EVERY_MIN, start_scraper
             from metatrack.web import serve as web_serve
@@ -694,7 +710,7 @@ def _dispatch(store: Store, use_json: bool, rest: list[str]) -> int:
 
             # web.serve starts a daemon thread and returns so tests can use the port.
             # The CLI has to stay up or that thread dies with the process.
-            bound = web_serve(store, host, port)
+            bound = web_serve(store, host, port, allow_hosts=tuple(allow_hosts))
             if every is not None:
                 start_scraper(store, every)
             from metatrack.web import start_recorder
@@ -744,5 +760,242 @@ def main(argv: list[str] | None = None) -> int:
         print(_HELP, end="")
         return 0
 
-    store = Store(_resolve_root(explicit_root))
+    try:
+        url, allow_insecure, rest = _strip_client_flags(rest)
+    except TrackerError as exc:
+        _emit_error(exc)
+        return _exit_code(exc)
+    if url is None:
+        url = os.environ.get("TRACKER_URL") or None
+    root = _resolve_root(explicit_root)
+    if url is not None:
+        from metatrack import client as client_mod
+
+        try:
+            cl = client_mod.Client(url, host_id=commands.local_host_id(), allow_insecure=allow_insecure)
+        except TrackerError as exc:
+            _emit_error(exc)
+            return _exit_code(exc)
+        return _dispatch_remote(cl, root, use_json, rest)
+
+    store = Store(root)
     return _dispatch(store, use_json, rest)
+
+# -- client mode (Wave F step 3, ADR-003) -------------------------------------
+
+
+def _strip_client_flags(argv: list[str]) -> tuple[str | None, bool, list[str]]:
+    url: str | None = None
+    allow = False
+    rest: list[str] = []
+    i = 0
+    while i < len(argv):
+        tok = argv[i]
+        if tok == "--url":
+            if i + 1 >= len(argv):
+                raise ValidationError("bad_url", "missing value for --url")
+            url = argv[i + 1]
+            i += 2
+            continue
+        if tok.startswith("--url="):
+            url = tok.split("=", 1)[1]
+            i += 1
+            continue
+        if tok == "--allow-insecure-url":
+            allow = True
+            i += 1
+            continue
+        rest.append(tok)
+        i += 1
+    return url, allow, rest
+
+
+_LOCAL_ONLY = frozenset({"init", "plan", "serve", "tui", "gui", "docs", "preset", "recordings"})
+
+
+def _remote_scrape(cl, root: Path, agent_id: str | None, force: bool) -> dict:
+    """Parse transcripts here and post counts only. Transcript text never leaves."""
+    from metatrack import transcripts
+    from metatrack.client import seg
+
+    path = "/api/scrape/links" + (f"?id={seg(agent_id)}" if agent_id else "")
+    links = cl.get(path)["agents"]
+    homes = transcripts.homes_from_env(os.environ)
+    samples: list[dict] = []
+    skipped: list[dict] = []
+    for agent in links:
+        if not transcripts._linked(agent):
+            skipped.append({"id": agent["id"], "reason": "no_link"})
+            continue
+        if agent.get("source") not in (None, "transcript") and not force:
+            skipped.append({"id": agent["id"], "reason": "manual"})
+            continue
+        sample, reason = transcripts.read_counts(root, agent, homes=homes)
+        if reason:
+            skipped.append({"id": agent["id"], "reason": reason})
+        else:
+            samples.append(sample)
+    result = cl.post("/api/scrape/samples", {"samples": samples, "force": force})
+    result["skipped"] = skipped + list(result.get("skipped") or [])
+    return result
+
+
+def _dispatch_remote(cl, root: Path, use_json: bool, rest: list[str]) -> int:
+    """The same commands, posted to the server's existing routes."""
+    from metatrack.client import seg
+
+    head = rest[0]
+    if head in ("-h", "--help"):
+        print(_HELP, end="")
+        return 0
+    if head in _SUBCOMMAND_WORDS:
+        cmd, args = _ALIASES.get(head, head), rest[1:]
+    else:
+        cmd, args = "event", rest
+    host_id = cl.host_id
+
+    try:
+        if cmd in _LOCAL_ONLY:
+            raise ValidationError("not_remote", f"{cmd} is not available in client mode (--url / TRACKER_URL)")
+        line = None
+        if cmd == "event":
+            agent, state, pct, msg = _parse_event_tail(args)
+            result = cl.post("/api/event", {"agent": agent, "state": state, "pct": pct, "msg": msg, "host": host_id})
+        elif cmd == "set":
+            if len(args) < 2:
+                raise ValidationError("bad_state", "set requires ID and state")
+            result = cl.post("/api/set", {"id": args[0], "state": args[1], "note": " ".join(args[2:]),
+                                          "host": host_id})
+        elif cmd == "check":
+            if len(args) < 2:
+                raise ValidationError("bad_status", "check requires NAME and status")
+            result = cl.post("/api/check", {"name": args[0], "status": args[1], "detail": " ".join(args[2:])})
+        elif cmd == "phase":
+            if len(args) < 2:
+                raise ValidationError("bad_status", "phase requires ID and status")
+            result = cl.post("/api/phase", {"id": args[0], "status": args[1]})
+        elif cmd == "tokens":
+            if len(args) < 4:
+                raise ValidationError("bad_number", "tokens requires AGENT INPUT CACHE_READ OUTPUT")
+            try:
+                nums = [int(a) for a in args[1:4]]
+            except ValueError:
+                raise ValidationError("bad_number", "token counts must be integers") from None
+            body = {"agent": args[0], "input": nums[0], "cacheRead": nums[1], "output": nums[2],
+                    "contextUsed": None, "model": ""}
+            tail = args[4:]
+            if tail and _is_int(tail[0]):
+                body["contextUsed"] = int(tail[0])
+                tail = tail[1:]
+            if tail:
+                body["model"] = tail[0]
+            result = cl.post("/api/tokens", body)
+        elif cmd == "show":
+            _emit_result(cl.get("/api/state"), use_json=use_json)
+            return 0
+        elif cmd == "events":
+            if not args:
+                raise ValidationError("bad_id", "events requires AGENT")
+            result = cl.get("/api/agent/" + seg(args[0]))
+        elif cmd == "import-tasks":
+            if not args:
+                raise ValidationError("empty_tasks", "import-tasks requires FILE")
+            result = cl.post("/api/import-tasks", json.loads(Path(args[0]).read_text(encoding="utf-8")))
+        elif cmd == "app":
+            if not args:
+                raise ValidationError("bad_url", "app requires URL")
+            result = cl.post("/api/app", {"url": "" if args[0] == "-" else args[0], "label": " ".join(args[1:])})
+        elif cmd == "link":
+            rest2 = list(args)
+            harness = _take_opt(rest2, "--harness")
+            session = _take_opt(rest2, "--session")
+            if len(rest2) != 1 or not harness or not session:
+                raise ValidationError("bad_id", "link requires ID --harness H --session S")
+            result = cl.post("/api/link", {"id": rest2[0], "harness": harness, "session": session})
+            line = f"{rest2[0]} linked {harness} {session}"
+        elif cmd == "scrape":
+            rest2 = [a for a in args if a != "--force"]
+            if len(rest2) > 1:
+                raise ValidationError("bad_id", "scrape takes at most one agent id")
+            result = _remote_scrape(cl, root, rest2[0] if rest2 else None, "--force" in args)
+            _emit_result(result, use_json=use_json)
+            return 0
+        elif cmd == "sessions":
+            # This machine's sessions: nothing is sent.
+            rest2 = [a for a in args if a != "--here"]
+            if rest2:
+                raise ValidationError("bad_id", f"unexpected argument {rest2[0]!r}")
+            _emit_result(commands.list_sessions(Store(root), here="--here" in args), use_json=use_json)
+            return 0
+        elif cmd == "host" and args:
+            action, rest2 = args[0], args[1:]
+            if action != "register":
+                raise ValidationError("not_remote", f"host {action} is not available in client mode")
+            as_id = _take_opt(rest2, "--as")
+            parent = _take_opt(rest2, "--parent")
+            label = _take_opt(rest2, "--label")
+            if rest2:
+                raise ValidationError("bad_host", f"unexpected argument {rest2[0]!r}")
+            host, _via = commands.local_host_record(as_id=as_id, parent=parent, label=label)
+            result = cl.post("/api/host", {"host": host})
+            line = f"{result['host']['id']} registered {result['host']['kind']} {result['host']['arch']} remote"
+        elif cmd == "host":
+            return _dispatch(Store(root), use_json, rest)  # facts only; writes nothing
+        elif cmd == "hosts":
+            tree = _pop_flag(args, "--tree")
+            snap = cl.get("/api/state")
+            if tree:
+                roots = model.topology(snap)
+                if use_json:
+                    _emit_result({"topology": roots}, use_json=True)
+                else:
+                    for ln in model.tree_lines(roots):
+                        print(ln)
+            elif use_json:
+                _emit_result({"hosts": snap.get("hosts", [])}, use_json=True)
+            else:
+                for h in snap.get("hosts", []):
+                    print(f"{h['id']} {h.get('kind')} {h.get('arch')} {h.get('os')} "
+                          f"parent={h.get('parent') or '-'} agents={','.join(h.get('agents') or []) or '-'}")
+            return 0
+        elif cmd == "record":
+            action = args[0] if args else ""
+            if action == "start":
+                rest2 = args[1:]
+                label = _take_opt(rest2, "--label") or ""
+                result = cl.post("/api/recordings/start", {"label": label})
+                line = f"{result['recording']['id']} recording"
+            elif action == "stop":
+                result = cl.post("/api/recordings/stop", {})
+                line = f"{result['recording']['id']} stopped"
+            elif action == "status":
+                result = cl.get("/api/recordings")
+                line = f"recording {result['active']}" if result.get("active") else "not recording"
+            else:
+                raise ValidationError("not_remote", f"record {action or '(none)'} is not available in client mode")
+        elif cmd == "feedback":
+            if args and args[0] == "ack":
+                if len(args) < 2:
+                    raise NotFound("unknown_feedback", "feedback ack requires ID")
+                result = cl.post("/api/feedback/ack", {"id": args[1]})
+            elif args and args[0] == "add":
+                rest2 = args[1:]
+                target = _take_opt(rest2, "--target") or ""
+                result = cl.post("/api/feedback", {"text": " ".join(rest2), "target": target})
+            elif args:
+                raise ValidationError("not_remote", "feedback filters are not available in client mode")
+            else:
+                result = cl.get("/api/feedback")
+            _emit_result(result, use_json=use_json)
+            return 0
+        else:
+            raise ValidationError("not_remote", f"{cmd} is not available in client mode")
+
+        if use_json:
+            print(json.dumps(result, separators=(",", ":"), sort_keys=True))
+        elif line:
+            print(line)
+        return 0
+    except TrackerError as exc:
+        _emit_error(exc)
+        return _exit_code(exc)

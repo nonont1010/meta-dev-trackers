@@ -103,6 +103,10 @@
   .state-blocked { color: var(--blocked); box-shadow: inset 3px 0 0 var(--blocked); }
   .state-failed { color: var(--failed); box-shadow: inset 3px 0 0 var(--failed); }
   .state-queued { color: var(--queued); }
+  #hosts ul { list-style: none; margin: 0; padding-left: 18px; }
+  #hosts > ul { padding-left: 0; }
+  #hosts .tag, #hosts .badge { font: 700 10px/1 var(--mono); padding: 2px 5px; margin-left: 6px; border: 1px solid var(--line); border-radius: 3px; }
+  #hosts .chip { margin-left: 6px; padding: 0 6px; }
   .bar { height: 6px; background: #0d1220; border-radius: 99px; overflow: hidden; margin-top: 4px; min-width: 80px; }
   .bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--tabby), var(--gold)); }
   ul#checks, ul#feed, ul#book, ul#presets, ul#feedback { list-style: none; margin: 0; padding: 0; }
@@ -239,6 +243,11 @@
 </section>
 
 <section>
+  <h2>Hosts</h2>
+  <div id="hosts"></div>
+</section>
+
+<section>
   <h2>Feed</h2>
   <ul id="feed"></ul>
 </section>
@@ -283,9 +292,103 @@ function errText(body) {
   return (body && body.error && (body.error.code + ": " + body.error.message)) || "failed";
 }
 
+function hostTree(snap) {
+  var recs = {}, nodes = {}, parent = {};
+  (snap.hosts || []).forEach(function (h) { if (h && h.id) recs[h.id] = h; });
+  var unplaced = [];
+  (snap.agents || []).forEach(function (a) {
+    if (a.host) { (nodes[a.host] = nodes[a.host] || []).push(a); } else { unplaced.push(a); }
+  });
+  var ids = {};
+  Object.keys(recs).concat(Object.keys(nodes)).forEach(function (k) { ids[k] = true; });
+  var now = parseStamp(snap.serverTime);
+  var all = {};
+  Object.keys(ids).sort().forEach(function (id) {
+    var r = recs[id] || null;
+    var seen = r ? parseStamp(r.lastSeen) : null;
+    (nodes[id] || []).forEach(function (a) {
+      var t = parseStamp(a.lastSeen);
+      if (t != null && (seen == null || t > seen)) seen = t;
+    });
+    var kind = (r && r.kind) || "unknown";
+    all[id] = {id: id, kind: kind, arch: (r && r.arch) || "unknown", os: (r && r.os) || "other",
+      remote: !!(r && r.remote), registered: !!r, agents: nodes[id] || [], children: [],
+      quiet: !!r && kind !== "cloud" && now != null && seen != null && now - seen > QUIET_MS};
+    parent[id] = r && typeof r.parent === "string" && r.parent ? r.parent : null;
+  });
+  Object.keys(all).forEach(function (id) {
+    if (parent[id] && !all[parent[id]]) { all[id].orphan = true; parent[id] = null; }
+  });
+  Object.keys(all).sort().forEach(function (id) {
+    var seen = {}, cur = id;
+    while (cur && !seen[cur]) { seen[cur] = true; cur = parent[cur]; }
+    if (cur) {
+      var members = [cur], p = parent[cur];
+      while (p !== cur) { members.push(p); p = parent[p]; }
+      members.sort();
+      parent[members[0]] = null;
+      all[members[0]].cycle = true;
+    }
+  });
+  var roots = [];
+  Object.keys(all).sort().forEach(function (id) {
+    if (parent[id]) all[parent[id]].children.push(all[id]); else roots.push(all[id]);
+  });
+  return {roots: roots, unplaced: unplaced};
+}
+
+function hostRow(node) {
+  var li = document.createElement("li");
+  var name = document.createElement("strong");
+  name.textContent = node.id;
+  li.appendChild(name);
+  function tag(cls, text) {
+    var sp = document.createElement("span");
+    sp.className = cls;
+    sp.textContent = text;
+    li.appendChild(sp);
+  }
+  tag("badge arch", node.arch);
+  tag("kind", node.kind);
+  if (node.remote) tag("tag remote", "remote");
+  if (node.quiet) tag("tag quiet", "quiet");
+  if (!node.registered) tag("tag unregistered", "unregistered");
+  node.agents.forEach(function (a) { tag("chip state-" + a.state, a.id); });
+  if (node.children.length) {
+    var ul = document.createElement("ul");
+    node.children.forEach(function (c) { ul.appendChild(hostRow(c)); });
+    li.appendChild(ul);
+  }
+  return li;
+}
+
+function renderHosts(snap) {
+  var el = document.getElementById("hosts");
+  if (!el) return;
+  clear(el);
+  var t = hostTree(snap);
+  var ul = document.createElement("ul");
+  t.roots.forEach(function (n) { ul.appendChild(hostRow(n)); });
+  if (t.unplaced.length) {
+    var li = document.createElement("li");
+    var name = document.createElement("strong");
+    name.textContent = "unplaced";
+    li.appendChild(name);
+    t.unplaced.forEach(function (a) {
+      var sp = document.createElement("span");
+      sp.className = "chip state-" + a.state;
+      sp.textContent = a.id;
+      li.appendChild(sp);
+    });
+    ul.appendChild(li);
+  }
+  el.appendChild(ul);
+}
+
 function render(snap) {
   if (!snap || typeof snap !== "object") return;
 
+  renderHosts(snap);
   setText("project", snap.project || "metatrack");
   setText("tagline", snap.tagline || "");
 

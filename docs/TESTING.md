@@ -31,9 +31,11 @@ The script prints one line. `PASS` means every selected stage exited 0 and no st
 | perf | snapshot of 100 agents |
 | stress | concurrent appends and plan writes |
 | torture | crash before replace, stale lock, corrupt plan |
-| security | id traversal and the `/files` jail |
+| security | id traversal and the `/files` jail, the `host scan` subprocess rules, client URL guard |
 
 Recording (Wave G) cases TC-REC01 to TC-REC11 are listed in [spec/06-recording/spec.md](../spec/06-recording/spec.md). They cover config bounds, limits and stop reasons, upload validation, the 413 and cross-origin refusals, CLI and HTTP parity, and a simulated 24 h of state frames.
+
+Wave F (build topology and remote work) cases TC-HOST01 to TC-HOST08, TC-TOPO01 to TC-TOPO04, TC-SCAN01 to TC-SCAN02, TC-REM01 to TC-REM04 and TC-P06 are listed in [spec/05-build-topology/spec.md](../spec/05-build-topology/spec.md). They cover host detection from fake probes, the host tree, `host scan` with a fake runner, client mode against a test server, and the rule that a remote scrape sends no transcript text.
 
 ## What a skip means
 

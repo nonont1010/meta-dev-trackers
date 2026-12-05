@@ -31,7 +31,7 @@ bin/meta-track --help
 
 ## Commands
 
-Global options may appear before or after the command: `--root DIR`, `--json`.
+Global options may appear before or after the command: `--root DIR`, `--json`, `--url URL`, `--allow-insecure-url`.
 
 | Command | Effect |
 |---|---|
@@ -62,6 +62,7 @@ Global options may appear before or after the command: `--root DIR`, `--json`.
 | `host add ID --kind cloud\|metal\|vm\|container [--parent ID] [--label TEXT]` | Add a host by hand, such as a cloud account to group VMs under. |
 | `host rm ID` | Remove a host. Its children show as orphans. |
 | `hosts [--tree]` | Registered hosts, or the tree of hosts with the agents running on each. |
+| `host scan [--parent ID]` | Register running docker and podman containers and libvirt VMs. Runs `docker`, `podman`, and `virsh` with a 5 s timeout and no shell. The parent defaults to this host. |
 | `record start [--label L]` | Start a recording. Only one can be active. |
 | `record stop` | Stop the active recording. |
 | `record status` | One line: `rec <id> <elapsed> <size> of <limit>, stops at <max>` or `not recording`. |
@@ -69,7 +70,7 @@ Global options may appear before or after the command: `--root DIR`, `--json`.
 | `record config [--max-hours H] [--max-mb N] [--total-gb N] [--audio on\|off] [--bitrate N] [--chunk-sec N] [--states on\|off] [--state-every N] [--shots on\|off] [--shot-every N] [--shot-width N] [--shot-quality Q] [--shot-max-kb N] [--reset]` | Show or change `.tracker/recording.json`. `--reset` deletes it first. |
 | `recordings` | List recordings, newest first, with total bytes. |
 | `recordings rm ID` | Delete a stopped recording. |
-| `serve [--host HOST] [--port PORT] [--scrape-every SECONDS]` | Web UI. Default `127.0.0.1:4780`. `--scrape-every` (at least 5) runs `scrape` in the background. |
+| `serve [--host HOST] [--port PORT] [--scrape-every SECONDS] [--allow-host NAME]...` | Web UI. Default `127.0.0.1:4780`. `--scrape-every` (at least 5) runs `scrape` in the background. Requests whose `Host` header is not loopback, the `--host` address, or an `--allow-host` name get 403 `bad_host_header` (DNS-rebinding guard). |
 | `tui` | Curses UI. |
 | `gui` | Tk window. |
 
@@ -84,11 +85,18 @@ Help is `meta-track --help`. Putting `--help` after `serve` is parsed as a serve
 | `PYTHON` | Interpreter used by `bin/meta-track`. Default `python3`. |
 | `TRACKER_ROOT` | Project directory when `--root` is omitted. |
 | `TRACKER_NOW` | Clock override, `YYYY-MM-DDTHH:MM:SS.mmmZ`. Tests set this so hashes match. |
+| `TRACKER_URL` | Client mode: send commands to the tracker server at this loopback URL. Same as `--url`. |
 | `TRACKER_HOST` | Host id that `event` and `set` stamp on events. Default: the short hostname, when it is a valid id. |
 | `TRACKER_PARENT_HOST` | Parent host for `host register` inside a container or VM. |
 | `TRACKER_AGY_HOME` | Antigravity home for `scrape` and `sessions`. Default `~/.gemini/antigravity-cli`. |
 | `TRACKER_CLAUDE_HOMES` | Colon-separated Claude Code homes. Default `~/.claude` plus every `~/.claude-*` that has a `projects/` folder. |
 | `TRACKER_CACHE_TTL` | `5m` prices cache writes at 1.25 × input; `1h` or unset uses 2.0. |
+
+## Client mode
+
+`--url URL` or `TRACKER_URL` sends each command to a running `serve` instead of writing `.tracker/`. The URL host must be `127.0.0.1`, `::1`, or `localhost`; reach a remote server with `ssh -R` (see [how-to](how-to.md#track-agents-on-another-machine)). `--allow-insecure-url` allows another host and prints a warning on every call. The client ignores proxies, refuses redirects, and reads at most 64 MiB of response. It sends `X-Tracker-Host` and `X-Tracker-Remote: 1`, so the server records `remote: true` and `via: "ssh-tunnel"`.
+
+These work in client mode: `event`, `set`, `check`, `phase`, `tokens`, `show`, `events`, `import-tasks`, `app`, `link`, `scrape`, `host` (read-only facts) and `host register`, `hosts`, `feedback` (list, add, ack), and `record start|stop|status`. `sessions` lists this machine's sessions and sends nothing. `init`, `plan`, `serve`, `tui`, `gui`, `docs`, `preset`, `recordings`, `host add|rm|scan`, `record config|tick`, and `feedback --status` give `not_remote`. `scrape` parses transcripts on this machine and posts counts only.
 
 ## Exit codes
 

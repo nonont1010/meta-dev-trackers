@@ -32,6 +32,7 @@ from metatrack.store import Store, resolve_artifact
 INDEX_PATH = Path(__file__).resolve().parent / "resources" / "index.html"
 
 _MAX_BODY = 65536
+_LOOPBACK_NAMES = ("127.0.0.1", "localhost", "::1")
 _PING_SECONDS = 15.0
 
 _STATUS_BY_TYPE = {
@@ -67,15 +68,44 @@ def _post_init(store: Store, body: object, now):
     return commands.init_project(store, b.get("name"), force=bool(b.get("force", False)), now=now)
 
 
-def _post_event(store: Store, body: object, now):
+def _header_host(headers) -> str | None:
+    value = headers.get("X-Tracker-Host") if headers is not None else None
+    return value or None
+
+
+def _is_remote(headers) -> bool:
+    return headers is not None and headers.get("X-Tracker-Remote") == "1"
+
+
+def _post_event(store: Store, body: object, now, headers=None):
     b = _as_dict(body)
+    host = b.get("host") if "host" in b else _header_host(headers)
     return commands.record_event(store, b.get("agent"), b.get("state"), b.get("pct"), b.get("msg"), now=now,
-                                 host=b.get("host"))
+                                 host=host)
 
 
-def _post_set(store: Store, body: object, now):
+def _post_set(store: Store, body: object, now, headers=None):
     b = _as_dict(body)
-    return commands.set_task(store, b.get("id"), b.get("state"), b.get("note"), now=now, host=b.get("host"))
+    host = b.get("host") if "host" in b else _header_host(headers)
+    return commands.set_task(store, b.get("id"), b.get("state"), b.get("note"), now=now, host=host)
+
+
+def _post_host(store: Store, body: object, now, headers=None):
+    """Register a host. `remote` and `via` come from the X-Tracker-Remote
+    header (a label, not authentication: ADR-003), never from the body."""
+    host = _as_dict(body).get("host")
+    if not isinstance(host, dict):
+        raise ValidationError("bad_host", "body must be {host: {...}}")
+    remote = _is_remote(headers)
+    return commands.register_host(store, host, remote=remote, via="ssh-tunnel" if remote else "local", now=now)
+
+
+def _post_scrape_samples(store: Store, body: object, now):
+    b = _as_dict(body)
+    force = b.get("force", False)
+    if not isinstance(force, bool):
+        raise ValidationError("bad_number", "force must be true or false")
+    return commands.accept_scrape_samples(store, b.get("samples"), force=force, now=now)
 
 
 def _post_check(store: Store, body: object, now):
@@ -191,6 +221,9 @@ def _post_feedback_ack(store: Store, body: object, now):
     return commands.ack_feedback(store, b.get("id"), now=now)
 
 
+# Routes whose handler also reads the X-Tracker-Host / X-Tracker-Remote labels.
+_HEADER_ROUTES = frozenset({"/api/event", "/api/set", "/api/host"})
+
 _POST_ROUTES = {
     "/api/init": _post_init,
     "/api/event": _post_event,
@@ -199,6 +232,8 @@ _POST_ROUTES = {
     "/api/phase": _post_phase,
     "/api/tokens": _post_tokens,
     "/api/scrape": _post_scrape,
+    "/api/scrape/samples": _post_scrape_samples,
+    "/api/host": _post_host,
     "/api/link": _post_link,
     "/api/import-tasks": _post_import_tasks,
     "/api/plan": _post_plan,
@@ -259,7 +294,37 @@ class _Handler(BaseHTTPRequestHandler):
 
     # -- GET ---------------------------------------------------------------
 
+    def _host_ok(self) -> bool:
+        """DNS-rebinding guard: the Host header must name this server.
+
+        A page on attacker.example whose DNS later points at 127.0.0.1 sends
+        `Host: attacker.example`; same-origin rules would then let it read the
+        board. Only loopback names and the address `serve` was bound to pass.
+        """
+        raw = (self.headers.get("Host") or "").strip().lower()
+        if not raw:
+            return False
+        if raw.startswith("["):
+            name = raw[1 : raw.find("]")] if "]" in raw else ""
+        else:
+            name = raw.rsplit(":", 1)[0] if raw.count(":") == 1 else raw
+        allowed = set(_LOOPBACK_NAMES)
+        bound = str(self.server.server_address[0]).lower()  # type: ignore[attr-defined]
+        if bound not in ("", "0.0.0.0", "::"):
+            allowed.add(bound)
+        allowed.update(getattr(self.server, "extra_hosts", ()))
+        return name in allowed
+
+    def _refuse_host(self) -> bool:
+        if self._host_ok():
+            return False
+        self.close_connection = True
+        self._send_error(403, "bad_host_header", "Host header does not name this tracker")
+        return True
+
     def do_GET(self):  # noqa: N802
+        if self._refuse_host():
+            return
         store: Store = self.server.store  # type: ignore[attr-defined]
         path = urlsplit(self.path).path
 
@@ -286,6 +351,10 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send_json(200, commands.list_presets(store))
             elif path == "/api/feedback":
                 self._send_json(200, commands.list_feedback(store))
+            elif path == "/api/scrape/links":
+                query = parse_qs(urlsplit(self.path).query)
+                agent = query.get("id", [None])[-1]
+                self._send_json(200, commands.scrape_links(store, agent_id=agent))
             elif path == "/api/sessions":
                 query = parse_qs(urlsplit(self.path).query)
                 here = query.get("here", ["0"])[-1] in ("1", "true")
@@ -442,6 +511,8 @@ class _Handler(BaseHTTPRequestHandler):
         raise ValidationError("bad_origin", "origin is not allowed")
 
     def do_OPTIONS(self):  # noqa: N802
+        if self._refuse_host():
+            return
         store: Store = self.server.store  # type: ignore[attr-defined]
         path = urlsplit(self.path).path
         if path not in _CORS_ROUTES:
@@ -462,6 +533,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):  # noqa: N802
+        if self._refuse_host():
+            return
         store: Store = self.server.store  # type: ignore[attr-defined]
         path = urlsplit(self.path).path
         handler = _POST_ROUTES.get(path)
@@ -488,7 +561,10 @@ class _Handler(BaseHTTPRequestHandler):
                 result = self._post_raw(store, unquote(raw.group(1)), raw.group(2))
             else:
                 body = self._read_json_body()
-                result = handler(store, body, system_now())
+                if path in _HEADER_ROUTES:
+                    result = handler(store, body, system_now(), self.headers)
+                else:
+                    result = handler(store, body, system_now())
             self._send_json(200, {**result, "ok": True})
         except _Responded:
             pass
@@ -616,11 +692,14 @@ def start_recorder(store: Store) -> threading.Event:
     return stop
 
 
-def serve(store: Store, host: str, port: int, *, poll_interval: float = 1.0) -> int:
+def serve(store: Store, host: str, port: int, *, poll_interval: float = 1.0,
+          allow_hosts: tuple[str, ...] = ()) -> int:
     """Start the threading HTTP server in a background thread. Returns the
-    actual bound port (useful when `port` is 0).
+    actual bound port (useful when `port` is 0). `allow_hosts` adds Host
+    header names beyond loopback and the bound address (DNS-rebinding guard).
     """
     httpd = _TrackerHTTPServer((host, port), _Handler, store=store, poll_interval=poll_interval)
+    httpd.extra_hosts = tuple(h.strip().lower().strip("[]") for h in allow_hosts if h.strip())
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     return httpd.server_address[1]

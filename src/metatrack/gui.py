@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from metatrack.bindings import BINDINGS
-from metatrack.model import seen_label
+from metatrack.model import seen_label, topology
 
 if TYPE_CHECKING:
     from metatrack.store import Store
@@ -31,6 +31,33 @@ def layout(snapshot: dict, now=None) -> dict:
             }
         )
     return {"title": title, "rows": rows, "bindings": BINDINGS}
+
+
+def hosts_rows(snapshot: dict) -> list[tuple[str, str, tuple]]:
+    """(iid, parent_iid, values) per host, parents before children. Pure.
+    values = (label, kind, arch, os, remote, quiet, agents). Cycle-safe: topology()
+    breaks cycles and a visited set guards the walk."""
+    rows: list[tuple[str, str, tuple]] = []
+    seen: set[str] = set()
+    stack = [(n, "") for n in reversed(topology(snapshot))]
+    while stack:
+        node, parent = stack.pop()
+        iid = str(node["host"])
+        if iid in seen:
+            continue
+        seen.add(iid)
+        if node.get("unplaced"):
+            values = (iid, "", "", "", "", "", ", ".join(str(a.get("id")) for a in node.get("agents") or []))
+        else:
+            name = iid + ("" if node.get("registered") else " (unregistered)")
+            values = (
+                name, node.get("kind", ""), node.get("arch", ""), node.get("os", ""),
+                "yes" if node.get("remote") else "", "yes" if node.get("quiet") else "",
+                ", ".join(str(a.get("id")) for a in node.get("agents") or []),
+            )
+        rows.append((iid, parent, values))
+        stack.extend((c, iid) for c in reversed(node.get("children") or []))
+    return rows
 
 
 def widget_commands(root) -> set[str]:
@@ -343,7 +370,32 @@ def build_window(store: Store):
         tk.Button(win, text=label, command=link).pack(side="left", padx=8, pady=4)
         tk.Button(win, text="close", command=win.destroy).pack(side="right", padx=8, pady=4)
 
+    def on_topology() -> None:
+        from tkinter import ttk
+
+        win = tk.Toplevel(root)
+        win.title("hosts")
+        cols = ("kind", "arch", "os", "remote", "quiet", "agents")
+        tree = ttk.Treeview(win, columns=cols, height=14)
+        tree.heading("#0", text="host")
+        for c in cols:
+            tree.heading(c, text=c)
+            tree.column(c, width=90)
+        tree.pack(fill="both", expand=True, padx=8, pady=4)
+        win.metatrack_tree = tree  # type: ignore[attr-defined]
+
+        def fill() -> None:
+            tree.delete(*tree.get_children())
+            snap = commands.snapshot(store, now=system_now())
+            for iid, parent, values in hosts_rows(snap):
+                tree.insert(parent, "end", iid=iid, text=values[0], values=values[1:], open=True)
+
+        fill()
+        tk.Button(win, text="refresh", command=fill).pack(side="left", padx=8, pady=4)
+        tk.Button(win, text="close", command=win.destroy).pack(side="right", padx=8, pady=4)
+
     handlers = {
+        "topology": on_topology,
         "help": on_help,
         "refresh": on_refresh,
         "init": on_init,

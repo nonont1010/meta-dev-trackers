@@ -9,6 +9,7 @@
 - [Snapshot](#snapshot)
 - [Disk](#disk)
 - [Recording](#recording)
+- [Hosts and remote work](#hosts-and-remote-work)
 - [Derived state](#derived-state)
 
 ## Shape
@@ -38,7 +39,10 @@ A larger drawing is in [diagrams/](diagrams/README.md).
 | `recording` | Studio recording: config, audio chunks, shots, state frames, limits, `tick` |
 | `feedback` | Append-only `.tracker/feedback.jsonl` |
 | `bindings` | One key and button table for the TUI and the GUI |
-| `cli` | argv, exit codes, aliases |
+| `hosts` | Host detection through an injectable probe, `normalize_arch`, `validate_host_record`, and `scan_host` with an injectable runner. `SubprocessRunner` is the only code that starts a process |
+| `client` | Client mode: `urllib` only, loopback URL guard, no proxy, no redirect, 64 MiB response cap, sends `X-Tracker-Host` and `X-Tracker-Remote` |
+| `transcripts` | Linked-session transcripts: `read_counts` (parse, client side) and `accept_samples` (validate and apply, server side) |
+| `cli` | argv, exit codes, aliases, and the client-mode dispatch |
 | `tui` | `frame` and `apply_key`. `curses` is imported only inside `run_tui` |
 | `gui` | `layout` and a Tk window. Tests never call `mainloop` |
 | `web` | Loopback HTTP, SSE when the snapshot hash changes, static `resources/index.html` |
@@ -75,6 +79,16 @@ serve loop ── tick every 1 s while active ──> recording.py ── state 
 The page records audio with `MediaRecorder` and posts each chunk as a raw body to `/api/recordings/<id>/audio`. Shots go to `.../shot`. `web` hands the bytes to `recording.py`, which checks the limits and writes under `.tracker/recordings/<id>/`. `serve` runs `tick` every second while a recording is active, and looks for one every 5 seconds when none is. `tick` stops a recording that reached its age limit and writes a state frame when one is due. The TUI and GUI refresh and `meta-track record tick` call it too. It is safe with several callers, because the meta update runs under the store lock.
 
 Files are served only through `audio_stream` and `shot_path`, which validate the id and index and never join a request path. The snapshot carries only `studio.recording = {active, count}`, which changes on start, stop and delete, not on each chunk. See [spec/06-recording/spec.md](../spec/06-recording/spec.md).
+
+## Hosts and remote work
+
+```
+laptop: serve (127.0.0.1:4780) <== ssh -R ==> build-arm1: meta-track --url http://127.0.0.1:4780
+                                              (parses transcripts here, posts counts only)
+container or VM with the project mounted ──> .tracker/ directly (via: shared-fs)
+```
+
+Host records are in `.tracker/hosts/<id>.json`. The snapshot has a `hosts` list, and `topology()` turns it into a tree: metal, then VMs, then containers, with agents on each and an `unplaced` root for agents with no host. Orphans and cycles are marked, not followed. The server stays on loopback with no auth (ADR-003). A remote CLI reaches it through `ssh -R`, and `POST /api/host`, `/api/event` and `/api/set` read the `X-Tracker-Host` and `X-Tracker-Remote` labels. A remote scrape reads `GET /api/scrape/links`, then posts counts to `POST /api/scrape/samples` (at most 1000 per post). `host scan` is the only command that runs a subprocess.
 
 ## Derived state
 

@@ -1,6 +1,6 @@
 # ADR-003: Remote agents report through an SSH reverse tunnel
 
-**Status:** Proposed · **Date:** 2026-12-03
+**Status:** Accepted · **Date:** 2026-12-03
 
 ## Context
 

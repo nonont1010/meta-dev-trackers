@@ -279,14 +279,36 @@ def _parser_for(agent: dict, path: Path):
     return parse_antigravity
 
 
-def scrape(store, *, agent_id: str | None = None, force: bool = False,
-           homes: Homes, now: datetime) -> dict:
-    """Read linked transcripts and write token samples (source: transcript).
+def _linked(agent: dict) -> bool:
+    return any(agent.get(k) is not None for k in ("transcript", "session", "conversationId"))
 
-    Never reads a transcript for an agent whose stored sample is manual,
-    unless force. Writes only when the numbers changed.
-    """
-    from . import commands
+
+def read_counts(root: Path, agent: dict, *, homes: Homes) -> tuple[dict | None, str | None]:
+    """Parse one agent's transcript into a sample (counts only, never text).
+    Returns (sample, None) or (None, skip_reason). Runs where the transcript is."""
+    try:
+        path = resolve_transcript(root, agent, homes=homes)
+    except PathEscape:
+        return None, "outside_jail"
+    except ValidationError:
+        return None, "bad_link"
+    if path is None:
+        return None, "not_found"
+    try:
+        if path.stat().st_size > MAX_TRANSCRIPT:
+            return None, "too_large"
+        parse = _parser_for(agent, path)
+        lines = read_lines(path)
+        try:
+            parsed = parse(lines)
+        finally:
+            lines.close()
+    except OSError:
+        return None, "not_found"
+    return {"agent": agent["id"], **{k: parsed[k] for k in _SAMPLE_KEYS if parsed[k] is not None}}, None
+
+
+def _plan_agents(store, agent_id: str | None) -> list[dict]:
     from .errors import NotFound
     from .model import validate_id
 
@@ -299,49 +321,72 @@ def scrape(store, *, agent_id: str | None = None, force: bool = False,
         agents = [a for a in agents if a["id"] == agent_id]
         if not agents:
             raise NotFound("unknown_agent", f"agent {agent_id} is not in the plan")
+    return agents
+
+
+def scrape_links(store, *, agent_id: str | None = None) -> dict:
+    """What a remote scraper needs: each plan agent's link and the source of
+    its stored sample. Ids only; no transcript content lives on the server."""
+    agents = _plan_agents(store, agent_id)
+    stored = {t.get("agent"): t for t in store.read_tokens() if isinstance(t, dict)}
+    rows = []
+    for a in agents:
+        prior = stored.get(a["id"])
+        row = {k: a.get(k) for k in ("id", "harness", "session", "transcript", "conversationId")}
+        row["source"] = None if prior is None else prior.get("source", "manual")
+        rows.append(row)
+    return {"agents": rows}
+
+
+_INT_KEYS = ("input", "cacheRead", "output", "contextUsed", "contextPeak", "turns")
+
+
+def clean_sample(raw: object) -> dict:
+    """Validate a posted scrape sample. Unknown keys are dropped."""
+    from .model import parse_time, validate_id
+
+    if not isinstance(raw, dict):
+        raise ValidationError("bad_sample", "sample must be an object")
+    out = {"agent": validate_id(raw.get("agent"), field="agent")}
+    for k in _INT_KEYS:
+        v = raw.get(k)
+        if v is None:
+            continue
+        if isinstance(v, bool) or not isinstance(v, int) or v < 0 or v > 2**53:
+            raise ValidationError("bad_sample", f"{k} must be a non-negative integer")
+        out[k] = v
+    m = raw.get("model")
+    if m is not None:
+        if not isinstance(m, str) or len(m) > 128 or not m.isprintable():
+            raise ValidationError("bad_sample", "model must be at most 128 printable characters")
+        out["model"] = m
+    at = raw.get("lastAt")
+    if at is not None:
+        try:
+            if not isinstance(at, str):
+                raise ValueError
+            parse_time(at)
+        except ValueError:
+            raise ValidationError("bad_sample", "lastAt must be a tracker timestamp") from None
+        out["lastAt"] = at
+    return out
+
+
+def _apply(store, agents: list[dict], samples: dict, skipped: list, *, force: bool, now: datetime) -> dict:
+    from . import commands
 
     stored = {t.get("agent"): t for t in store.read_tokens() if isinstance(t, dict)}
     written: list[str] = []
     unchanged: list[str] = []
-    skipped: list[dict] = []
-
     for agent in agents:
         aid = agent["id"]
-        prior = stored.get(aid)
-        linked = any(agent.get(k) is not None for k in ("transcript", "session", "conversationId"))
-        if not linked:
-            skipped.append({"id": aid, "reason": "no_link"})
+        if aid not in samples:
             continue
+        prior = stored.get(aid)
         if prior is not None and prior.get("source", "manual") != "transcript" and not force:
             skipped.append({"id": aid, "reason": "manual"})
             continue
-        try:
-            path = resolve_transcript(store.root, agent, homes=homes)
-        except PathEscape:
-            skipped.append({"id": aid, "reason": "outside_jail"})
-            continue
-        except ValidationError:
-            skipped.append({"id": aid, "reason": "bad_link"})
-            continue
-        if path is None:
-            skipped.append({"id": aid, "reason": "not_found"})
-            continue
-        try:
-            if path.stat().st_size > MAX_TRANSCRIPT:
-                skipped.append({"id": aid, "reason": "too_large"})
-                continue
-            parse = _parser_for(agent, path)
-            lines = read_lines(path)
-            try:
-                parsed = parse(lines)
-            finally:
-                lines.close()
-        except OSError:
-            skipped.append({"id": aid, "reason": "not_found"})
-            continue
-
-        sample = {"agent": aid, **{k: parsed[k] for k in _SAMPLE_KEYS if parsed[k] is not None},
-                  "source": "transcript"}
+        sample = {**samples[aid], "source": "transcript"}
         if prior is not None and prior.get("source") == "transcript" and all(
                 prior.get(k) == sample.get(k) for k in _SAMPLE_KEYS):
             unchanged.append(aid)
@@ -349,9 +394,47 @@ def scrape(store, *, agent_id: str | None = None, force: bool = False,
         sample["t"] = timestr(now)
         store.write_tokens(sample)
         written.append(aid)
-
     snap = commands.snapshot(store, now=now)
     return {"written": written, "unchanged": unchanged, "skipped": skipped, "snapshotHash": snap["hash"]}
+
+
+def accept_samples(store, samples: object, *, force: bool = False, now: datetime) -> dict:
+    """Server side of a remote scrape: the same manual/unchanged rules as `scrape`."""
+    if not isinstance(samples, list) or len(samples) > 1000:
+        raise ValidationError("bad_sample", "samples must be a list of at most 1000")
+    clean = [clean_sample(s) for s in samples]
+    agents = _plan_agents(store, None)
+    known = {a["id"] for a in agents}
+    skipped = [{"id": s["agent"], "reason": "unknown_agent"} for s in clean if s["agent"] not in known]
+    return _apply(store, agents, {s["agent"]: s for s in clean}, skipped, force=force, now=now)
+
+
+def scrape(store, *, agent_id: str | None = None, force: bool = False,
+           homes: Homes, now: datetime) -> dict:
+    """Read linked transcripts and write token samples (source: transcript).
+
+    Never reads a transcript for an agent whose stored sample is manual,
+    unless force. Writes only when the numbers changed.
+    """
+    agents = _plan_agents(store, agent_id)
+    stored = {t.get("agent"): t for t in store.read_tokens() if isinstance(t, dict)}
+    samples: dict = {}
+    skipped: list[dict] = []
+    for agent in agents:
+        aid = agent["id"]
+        prior = stored.get(aid)
+        if not _linked(agent):
+            skipped.append({"id": aid, "reason": "no_link"})
+            continue
+        if prior is not None and prior.get("source", "manual") != "transcript" and not force:
+            skipped.append({"id": aid, "reason": "manual"})
+            continue
+        sample, reason = read_counts(store.root, agent, homes=homes)
+        if reason:
+            skipped.append({"id": aid, "reason": reason})
+        else:
+            samples[aid] = sample
+    return _apply(store, agents, samples, skipped, force=force, now=now)
 
 
 # -- sessions ---------------------------------------------------------------

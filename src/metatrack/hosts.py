@@ -11,8 +11,10 @@ and SSH key material. Only table-mapped or short, printable values are kept.
 
 from __future__ import annotations
 
+import json
 import os
 import platform
+import re
 import sys
 from typing import Mapping, Protocol
 
@@ -486,3 +488,174 @@ class DictProbe:
 
     def native_machine(self) -> str | None:
         return self._d.get("nativeMachine")
+
+
+# -- scan (opt-in inventory) --------------------------------------------------
+# `meta-track host scan` is the only code that runs subprocesses. It lists
+# running containers and VMs; it never starts, stops, or execs into anything.
+
+SCAN_TIMEOUT = 5.0
+SCAN_CAP = 256
+_ARCH_RE = re.compile(r"<type\b[^>]*?\barch=['\"]([A-Za-z0-9_]{1,16})['\"]")
+
+
+class Runner(Protocol):
+    def run(self, argv: list[str], timeout: float) -> tuple[int, str]:
+        """Return (exit code, stdout). Raise FileNotFoundError if the binary is
+        missing and TimeoutError on timeout."""
+
+
+class SubprocessRunner:
+    """The only place in the package that uses subprocess."""
+
+    def run(self, argv: list[str], timeout: float = SCAN_TIMEOUT) -> tuple[int, str]:
+        import subprocess
+
+        try:
+            proc = subprocess.run(
+                list(argv), shell=False, timeout=timeout, capture_output=True, text=True,
+                stdin=subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C"},
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise TimeoutError(argv[0]) from exc
+        return proc.returncode, proc.stdout or ""
+
+
+class _ScanFail(Exception):
+    def __init__(self, code: str) -> None:
+        self.code = code
+
+
+def _call(runner: Runner, argv: list[str]) -> str:
+    try:
+        rc, out = runner.run(argv, SCAN_TIMEOUT)
+    except FileNotFoundError:
+        raise
+    except TimeoutError:
+        raise _ScanFail("timeout") from None
+    except OSError:
+        raise _ScanFail("exec_failed") from None
+    if rc != 0:
+        raise _ScanFail(f"exit_{rc}")
+    return out if isinstance(out, str) else ""
+
+
+def _host_id(name: object, runtime: str, cid: object) -> str | None:
+    if isinstance(name, str) and ID_RE.match(name):
+        return name
+    if isinstance(cid, str) and cid:
+        cand = f"{runtime}-{cid[:12]}"
+        if ID_RE.match(cand):
+            return cand
+    return None
+
+
+def _os_arch(platform_text: str) -> tuple[str, str]:
+    """`linux` or `linux/arm64` (or a Go template's `&{linux ...}`) to (os, arch)."""
+    word = platform_text.strip().strip("&{}").split()[0] if platform_text.strip() else ""
+    osn, _, arch = word.partition("/")
+    osn = osn.lower()
+    return (osn if osn in OSES else "other"), (normalize_arch(arch) if arch else "unknown")
+
+
+def _container_entry(runtime: str, item: object, parent: str) -> dict | None:
+    if not isinstance(item, Mapping):
+        raise _ScanFail("bad_output")
+    cid = item.get("ID", item.get("Id"))
+    names = item.get("Names", item.get("Name"))
+    if isinstance(names, list):
+        names = names[0] if names else None
+    if isinstance(names, str):
+        names = names.split(",")[0].lstrip("/")
+    return {"id": _host_id(names, runtime, cid), "cid": cid if isinstance(cid, str) else "",
+            "parent": parent}
+
+
+def _scan_containers(runner: Runner, runtime: str, parent: str, errors: list, hosts: list) -> None:
+    try:
+        if runtime == "docker":
+            out = _call(runner, ["docker", "ps", "--format", "{{json .}}"])
+            rows = [json.loads(line) for line in out.splitlines() if line.strip()]
+        else:
+            out = _call(runner, ["podman", "ps", "--format", "json"])
+            rows = json.loads(out) if out.strip() else []
+            if not isinstance(rows, list):
+                raise _ScanFail("bad_output")
+        entries = [_container_entry(runtime, r, parent) for r in rows[:SCAN_CAP]]
+    except FileNotFoundError:
+        return
+    except (ValueError, RecursionError):
+        errors.append({"tool": runtime, "code": "bad_output"})
+        return
+    except _ScanFail as exc:
+        errors.append({"tool": runtime, "code": exc.code})
+        return
+    inspect_failed = False
+    for entry in entries:
+        if entry["id"] is None:
+            errors.append({"tool": runtime, "code": "bad_output"})
+            continue
+        osn, arch = "linux", "unknown"
+        if runtime == "docker" and entry["cid"] and not inspect_failed:
+            try:
+                osn, arch = _os_arch(_call(runner, ["docker", "inspect", "--format",
+                                                    "{{.Platform}}", entry["cid"]]))
+            except FileNotFoundError:
+                inspect_failed = True
+            except _ScanFail as exc:
+                inspect_failed = True
+                errors.append({"tool": runtime, "code": exc.code})
+        hosts.append({"id": entry["id"], "parent": parent, "kind": "container",
+                      "container": runtime, "os": osn, "arch": arch})
+
+
+def _scan_virsh(runner: Runner, parent: str, errors: list, hosts: list) -> None:
+    try:
+        names = [n.strip() for n in _call(runner, ["virsh", "list", "--name"]).splitlines() if n.strip()]
+    except FileNotFoundError:
+        return
+    except _ScanFail as exc:
+        errors.append({"tool": "virsh", "code": exc.code})
+        return
+    failed = False
+    for name in names[:SCAN_CAP]:
+        if not ID_RE.match(name):
+            errors.append({"tool": "virsh", "code": "bad_output"})
+            continue
+        arch = "unknown"
+        if not failed:
+            try:
+                m = _ARCH_RE.search(_call(runner, ["virsh", "dumpxml", name])[:256 * 1024])
+                if m:
+                    arch = normalize_arch(m.group(1))
+                else:
+                    errors.append({"tool": "virsh", "code": "bad_output"})
+            except FileNotFoundError:
+                failed = True
+            except _ScanFail as exc:
+                failed = True
+                errors.append({"tool": "virsh", "code": exc.code})
+        hosts.append({"id": name, "parent": parent, "kind": "vm", "virt": "kvm",
+                      "os": "other", "arch": arch})
+
+
+def scan_host(runner: Runner, *, parent: str, now: object = None) -> dict:
+    """List running containers and VMs. Pure apart from the runner; writes nothing."""
+    errors: list[dict] = []
+    raw: list[dict] = []
+    _scan_containers(runner, "docker", parent, errors, raw)
+    _scan_containers(runner, "podman", parent, errors, raw)
+    _scan_virsh(runner, parent, errors, raw)
+    found: list[dict] = []
+    seen: set[str] = set()
+    for rec in raw:
+        try:
+            valid = validate_host_record(rec)
+        except ValidationError:
+            errors.append({"tool": "container" if rec.get("kind") == "container" else "virsh",
+                           "code": "bad_output"})
+            continue
+        if valid["id"] not in seen:
+            seen.add(valid["id"])
+            found.append(valid)
+    return {"hosts": found, "errors": errors}

@@ -13,6 +13,10 @@
 
 Default listen address is loopback. `--host` can widen it, and nothing then asks for a password. Do that only on a machine whose other users you trust.
 
+Remote machines do not connect to the server directly. They use `ssh -R`, so SSH carries and authenticates the traffic, and the server still sees only loopback clients. The CLI client refuses a `--url` or `TRACKER_URL` that is not `127.0.0.1`, `::1`, or `localhost` (`bad_url`). `--allow-insecure-url` overrides that, sends data in clear text to an unauthenticated server, and warns on every call. The `X-Tracker-Host` and `X-Tracker-Remote` headers are labels, not authentication: a loopback client could fake them, and it could already write `.tracker/`. A remote scrape sends token counts only, never transcript text. `host scan` is the only command that starts a process (`docker`, `podman`, `virsh`; 5 s timeout, no shell).
+
+Every request must carry a `Host` header that names this tracker: `127.0.0.1`, `localhost`, `::1`, the address given to `--host`, or a name passed with `serve --allow-host NAME`. Anything else gets 403 `bad_host_header`. This stops DNS rebinding, where a web page whose domain later resolves to 127.0.0.1 would otherwise read or write the board. If you bind `--host 0.0.0.0`, add `--allow-host` for each name or address you browse to.
+
 POST bodies over 65536 bytes are rejected with `body_too_large`. Error JSON has `code` and `message` and no traceback.
 
 ## Paths

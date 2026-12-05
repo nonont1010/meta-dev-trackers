@@ -2,7 +2,7 @@ from metatrack.bindings import BINDINGS
 
 EXPECTED_IDS = {
     "quit", "help", "refresh", "init", "event", "set", "check", "phase",
-    "tokens", "import_tasks", "manifest", "app", "book", "studio", "feedback", "scrape", "sessions", "record",
+    "tokens", "import_tasks", "manifest", "app", "book", "studio", "feedback", "scrape", "sessions", "record", "topology",
     "move_next", "move_prev",
 }
 
@@ -45,6 +45,7 @@ def test_bindings_matches_contract_exactly():
         "scrape": {"tui": ("T",), "gui": {"kind": "button", "name": "scrape"}},
         "sessions": {"tui": ("L",), "gui": {"kind": "button", "name": "sessions"}},
         "record": {"tui": ("R",), "gui": {"kind": "button", "name": "record"}},
+        "topology": {"tui": ("H",), "gui": {"kind": "button", "name": "topology"}},
         "move_next": {"tui": ("j", "Down"), "gui": {"kind": "listsel", "name": "agents"}},
         "move_prev": {"tui": ("k", "Up"), "gui": {"kind": "listsel", "name": "agents"}},
     }
@@ -59,3 +60,9 @@ def test_widget_commands_button_filter_helper():
     assert "quit" in accels
     assert "help" in buttons
     assert buttons & accels == set()
+
+
+def test_topology_binding_is_h_and_a_button():
+    assert BINDINGS["topology"] == {"tui": ("H",), "gui": {"kind": "button", "name": "topology"}}
+    keys = [k for e in BINDINGS.values() for k in e["tui"]]
+    assert len(keys) == len(set(keys))

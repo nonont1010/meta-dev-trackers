@@ -9,6 +9,7 @@
 - [Import build-tracker tasks](#import-build-tracker-tasks)
 - [Open the web page](#open-the-web-page)
 - [Record a studio session](#record-a-studio-session)
+- [Track agents on another machine](#track-agents-on-another-machine)
 - [Compile a swarm manifest](#compile-a-swarm-manifest)
 - [Run the gate](#run-the-gate)
 - [Troubleshooting](#troubleshooting)
@@ -97,6 +98,37 @@ python3 -m metatrack --root /path/to/project recordings
 
 Files land in `.tracker/recordings/<id>/`. Consider adding `.tracker/recordings` to `.gitignore`.
 
+## Track agents on another machine
+
+The server stays on `127.0.0.1`. A remote machine reaches it through an SSH reverse tunnel, and `meta-track` runs there in client mode.
+
+```bash
+laptop$ meta-track serve
+laptop$ ssh -R 4780:127.0.0.1:4780 build-arm1
+build-arm1$ export TRACKER_URL=http://127.0.0.1:4780
+build-arm1$ meta-track host register
+build-arm1$ meta-track event api start "cross build"
+build-arm1$ meta-track scrape
+```
+
+- `host register` posts the detected facts. The server records `remote: true` and `via: "ssh-tunnel"` from the `X-Tracker-Host` and `X-Tracker-Remote` headers. This is a label, not a login.
+- `scrape` reads the transcript on the remote machine and posts counts only. No transcript text is sent.
+- `sessions` in client mode lists that machine's sessions and sends nothing.
+- `init`, `plan`, `serve`, `tui`, `gui`, `docs`, `preset`, `recordings`, `host add|rm|scan`, and `record config|tick` give `not_remote`. Run them on the laptop.
+- The client accepts only `127.0.0.1`, `::1`, or `localhost`. Anything else is `bad_url`. `--allow-insecure-url` overrides this and warns on every call. Use it only on a trusted lab network.
+- Check the result with `meta-track hosts --tree` on the laptop.
+
+Containers and VMs that mount the project directory need no tunnel. They write `.tracker/` directly. Name the parent so they nest under it:
+
+```bash
+container$ export TRACKER_PARENT_HOST=build-arm1
+container$ meta-track host register --as ci-box
+```
+
+Their `via` is `shared-fs`.
+
+To list the containers and VMs on a machine, run `meta-track host scan [--parent ID]`. It runs `docker`, `podman`, and `virsh` (5 s timeout each, no shell, read-only) and registers what it finds. A missing tool is skipped. A failure is listed under `errors`. This is the only command that starts a subprocess.
+
 ## Compile a swarm manifest
 
 The manifest needs a `## @preamble` section and agent headings `## id | model | phase | role | Name`, each with an `owns:` line. See `tests/fixtures/SWARM.md`.
@@ -127,4 +159,6 @@ A passing run prints one line, `PASS <n>/<n> <seconds>s`. A skip fails the run. 
 | `meta-track: cannot_rewind` | `set ID pending` after the task started | Leave the history; start a new id if you need a fresh row |
 | `meta-track: recording_active` | A recording is already running | `record stop`, then start again |
 | `meta-track: quota_full` | Recordings use `maxTotalBytes` or more | `recordings rm ID`, or raise `--total-gb` |
+| `meta-track: bad_url` | `TRACKER_URL` is not loopback | Use the `ssh -R` recipe, or `--allow-insecure-url` on a trusted network |
+| `meta-track: not_remote` | The command needs the local machine | Run it on the machine that holds `.tracker/` |
 | Hash differs across two machines | `TRACKER_NOW` was not set and the clock differed | Export the same `TRACKER_NOW` for both runs |

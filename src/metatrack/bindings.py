@@ -21,6 +21,7 @@ BINDINGS: dict[str, dict] = {
     "scrape": {"tui": ("T",), "gui": {"kind": "button", "name": "scrape"}},
     "sessions": {"tui": ("L",), "gui": {"kind": "button", "name": "sessions"}},
     "record": {"tui": ("R",), "gui": {"kind": "button", "name": "record"}},
+    "topology": {"tui": ("H",), "gui": {"kind": "button", "name": "topology"}},
     "move_next": {"tui": ("j", "Down"), "gui": {"kind": "listsel", "name": "agents"}},
     "move_prev": {"tui": ("k", "Up"), "gui": {"kind": "listsel", "name": "agents"}},
 }

@@ -128,7 +128,7 @@ def agent_events(store: Store, agent_id: str, *, limit: int = 2000) -> dict:
 
 ## Bindings (`metatrack.bindings`)
 
-One table. TUI and GUI both read it. Do not declare a second table. Command ids are `quit`, `help`, `refresh`, `init`, `event`, `set`, `check`, `phase`, `tokens`, `import_tasks`, `manifest`, `app`, `move_next`, `move_prev`. Wave D adds `book` (`B`), `studio` (`S`), and `feedback` (`n`). Wave E adds `scrape` (`T`) and `sessions` (`L`), each a GUI button. Wave G adds `record` (`R`), a GUI button that starts or stops a recording (spec/06-recording). The CLI word `plan` dispatches to command id `manifest`. There is no command id `plan`.
+One table. TUI and GUI both read it. Do not declare a second table. Command ids are `quit`, `help`, `refresh`, `init`, `event`, `set`, `check`, `phase`, `tokens`, `import_tasks`, `manifest`, `app`, `move_next`, `move_prev`. Wave D adds `book` (`B`), `studio` (`S`), and `feedback` (`n`). Wave E adds `scrape` (`T`) and `sessions` (`L`), each a GUI button. Wave G adds `record` (`R`), a GUI button that starts or stops a recording (spec/06-recording). Wave F adds `topology` (`H`), a GUI button that opens the `hosts` window (a `ttk.Treeview`, spec/05-build-topology). The table has no tab kind. The CLI word `plan` dispatches to command id `manifest`. There is no command id `plan`.
 
 ```python
 BINDINGS: dict[str, dict] = {
@@ -144,6 +144,13 @@ BINDINGS: dict[str, dict] = {
   "import_tasks": {"tui": ("m",), "gui": {"kind": "button", "name": "import_tasks"}},
   "manifest": {"tui": ("f",), "gui": {"kind": "button", "name": "manifest"}},
   "app": {"tui": ("u",), "gui": {"kind": "button", "name": "app"}},
+  "book": {"tui": ("B",), "gui": {"kind": "button", "name": "book"}},
+  "studio": {"tui": ("S",), "gui": {"kind": "button", "name": "studio"}},
+  "feedback": {"tui": ("n",), "gui": {"kind": "button", "name": "feedback"}},
+  "scrape": {"tui": ("T",), "gui": {"kind": "button", "name": "scrape"}},
+  "sessions": {"tui": ("L",), "gui": {"kind": "button", "name": "sessions"}},
+  "record": {"tui": ("R",), "gui": {"kind": "button", "name": "record"}},
+  "topology": {"tui": ("H",), "gui": {"kind": "button", "name": "topology"}},
   "move_next": {"tui": ("j", "Down"), "gui": {"kind": "listsel", "name": "agents"}},
   "move_prev": {"tui": ("k", "Up"), "gui": {"kind": "listsel", "name": "agents"}},
 }
@@ -176,10 +183,20 @@ meta-track events AGENT
 meta-track import-tasks FILE
 meta-track plan --manifest FILE [--out REL] [--phase id=status,id=status]
 meta-track app URL [LABEL]                  # URL '-' clears appUrl
-meta-track serve [--host 127.0.0.1] [--port 4780]
+meta-track serve [--host 127.0.0.1] [--port 4780] [--scrape-every S] [--allow-host NAME]...  # Host header must be loopback, --host, or --allow-host (else 403 bad_host_header)
 meta-track tui
 meta-track gui
+meta-track host                             # Wave F: this machine's facts, writes nothing
+meta-track host register [--as ID] [--parent ID] [--label TEXT]
+meta-track host add ID --kind cloud|metal|vm|container [--parent ID] [--label TEXT]
+meta-track host rm ID
+meta-track host scan [--parent ID]          # docker, podman, virsh; 5 s timeout, no shell
+meta-track hosts [--tree]
+meta-track --url URL <command>              # client mode; TRACKER_URL also works
+meta-track --allow-insecure-url --url URL <command>
 ```
+
+Client mode (Wave F, ADR-003): the CLI posts to the routes below instead of writing `.tracker/`. The URL host must be `127.0.0.1`, `::1`, or `localhost`, else `bad_url`. The client uses no proxy, refuses redirects, and caps a response at 64 MiB. It sends `X-Tracker-Host` and `X-Tracker-Remote: 1`. `init`, `plan`, `serve`, `tui`, `gui`, `docs`, `preset`, `recordings`, `host add|rm|scan`, `record config|tick` give `not_remote`. `sessions` lists the local machine's sessions and sends nothing.
 
 Stdout for a successful human `show` is one line per agent: `<id> <buildState> <name> <lastMsg>` (build-tracker `show` shape, with `blocked` preserved). `--json` prints the command result. Errors go to stderr as `meta-track: <code>: <message>` and exit `1` for validation, not-found, and transition; exit `2` for corrupt, lock, io, and path escape. `--help` exits 0.
 
@@ -197,8 +214,8 @@ Implemented by `metatrack.web.serve(store, host, port, *, poll_interval: float =
 | `GET /api/stream` | | SSE: `retry: 2000`, then `event: state` with the snapshot on connect and again whenever `hash` changes (`poll_interval` seconds). `: ping` every 15 s when no state was sent in that window. |
 | `GET /api/agent/<id>` | | `agent_events` |
 | `POST /api/init` | `{name, force?}` | `init_project` |
-| `POST /api/event` | `{agent, state, pct?, msg?, host?}` | `record_event` |
-| `POST /api/set` | `{id, state, note?, host?}` | `set_task` |
+| `POST /api/event` | `{agent, state, pct?, msg?, host?}` | `record_event`. `host` falls back to `X-Tracker-Host`. |
+| `POST /api/set` | `{id, state, note?, host?}` | `set_task`. `host` falls back to `X-Tracker-Host`. |
 | `POST /api/check` | `{name, status, detail?}` | `record_check` |
 | `POST /api/phase` | `{id, status}` | `set_phase` |
 | `POST /api/tokens` | `{agent, input, cacheRead, output, contextUsed?, model?}` | `record_tokens` |
@@ -206,6 +223,9 @@ Implemented by `metatrack.web.serve(store, host, port, *, poll_interval: float =
 | `POST /api/plan` | `{manifest, out?, phase?}` | command id `manifest`. `manifest` is **text**, not a path. `out` is a relative dir. |
 | `POST /api/app` | `{url, label?}` | `set_app`. `url` `""` clears the link. |
 | `POST /api/scrape` | `{id?, force?}` | `scrape` (Wave E) |
+| `GET /api/scrape/links?id=` | | linked agents, for a remote scrape (Wave F). Each row has the agent id, its link, and its token `source`. |
+| `POST /api/scrape/samples` | `{samples, force?}` | `accept_samples`. At most 1000 samples, each `{agent, input, cacheRead, output, ...}` counts only. A bad one is `bad_sample`. Unknown agents are skipped. The manual and unchanged rules match `scrape`. |
+| `POST /api/host` | `{host}` | `register_host`. `remote` and `via` come only from `X-Tracker-Remote` (`ssh-tunnel`), never the body. Same-origin rules apply. |
 | `GET /api/sessions?here=1` | | `list_sessions` (Wave E) |
 | `POST /api/link` | `{id, harness, session}` | `link_session` (Wave E) |
 | `GET /api/recordings` | | `recording.list_recordings` (Wave G) |

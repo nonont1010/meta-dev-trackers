@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from metatrack.bindings import BINDINGS
-from metatrack.model import seen_label
+from metatrack.model import seen_label, topology, tree_lines
 
 
 def _pct_str(pct: object) -> str:
@@ -57,6 +57,9 @@ def frame(snapshot: dict, *, selected: int, help_open: bool, panel: str = "",
     elif panel == "feedback":
         for rec in snapshot.get("feedback") or []:
             lines.append(f"{rec.get('status', '')} {rec.get('text', '')}")
+    elif panel == "topology":
+        lines.append("hosts")
+        lines.extend(tree_lines(topology(snapshot)) or ["(no hosts)"])
     elif panel == "sessions":
         lines.append("sessions (this project)")
         for row in (sessions or {}).get("sessions") or []:
@@ -105,7 +108,7 @@ def apply_key(view_state: dict, key: str) -> dict:
         vs["action"] = "record"
         return vs
 
-    for name in ("book", "studio", "feedback", "sessions"):
+    for name in ("book", "studio", "feedback", "sessions", "topology"):
         if key in BINDINGS[name]["tui"]:
             vs["panel"] = "" if panel == name else name
             return vs

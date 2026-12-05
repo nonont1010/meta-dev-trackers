@@ -433,6 +433,16 @@ def list_sessions(
     return transcripts.list_sessions(homes=homes, root=store.root, here=here, limit=limit)
 
 
+def scrape_links(store: Store, *, agent_id: str | None = None) -> dict:
+    """Wave F step 5. Links and stored-sample sources for a remote scraper."""
+    return transcripts.scrape_links(store, agent_id=agent_id)
+
+
+def accept_scrape_samples(store: Store, samples: object, *, force: bool = False, now: datetime) -> dict:
+    """Wave F step 5. Token counts parsed on a remote host; same rules as scrape."""
+    return transcripts.accept_samples(store, samples, force=force, now=now)
+
+
 def link_session(store: Store, agent_id: str, harness: str, session: str, *, now: datetime) -> dict:
     """Wave E. Set harness and session on a plan agent."""
     return transcripts.link_session(store, agent_id, harness, session, now=now)
@@ -491,10 +501,10 @@ def remove_host(store: Store, host_id: str, *, now: datetime) -> dict:
     return {"removed": host_id, "snapshotHash": snapshot(store, now=now)["hash"]}
 
 
-def register_local_host(store: Store, *, as_id: str | None, parent: str | None, label: str | None,
-                        now: datetime, environ: Mapping[str, str] | None = None, probe=None) -> dict:
-    """Detect this machine and register it. A container or VM with a parent
-    (from --parent or TRACKER_PARENT_HOST) writes through a shared mount."""
+def local_host_record(*, as_id: str | None, parent: str | None, label: str | None,
+                      environ: Mapping[str, str] | None = None, probe=None) -> tuple[dict, str]:
+    """This machine's host record and its `via` for a local write. Reads only.
+    Client mode posts the same record; the server then sets `via` itself."""
     from metatrack.hosts import LocalProbe, detect_host, resolve_host_id
 
     env = os.environ if environ is None else environ
@@ -506,7 +516,28 @@ def register_local_host(store: Store, *, as_id: str | None, parent: str | None, 
     if label:
         host["label"] = label
     via = "shared-fs" if parent and host["kind"] in ("container", "vm", "wsl") else "local"
+    return host, via
+
+
+def register_local_host(store: Store, *, as_id: str | None, parent: str | None, label: str | None,
+                        now: datetime, environ: Mapping[str, str] | None = None, probe=None) -> dict:
+    """Detect this machine and register it. A container or VM with a parent
+    (from --parent or TRACKER_PARENT_HOST) writes through a shared mount."""
+    host, via = local_host_record(as_id=as_id, parent=parent, label=label, environ=environ, probe=probe)
     return register_host(store, host, remote=False, via=via, now=now)
+
+
+def scan_host(store: Store, *, parent: str | None = None, runner=None, now: datetime) -> dict:
+    """Opt-in inventory: register running containers and VMs as children."""
+    from metatrack import hosts as hosts_mod
+
+    parent = parent or local_host_id()
+    if parent is None:
+        raise ValidationError("bad_host", "no parent host: pass --parent ID or set TRACKER_HOST")
+    found = hosts_mod.scan_host(runner or hosts_mod.SubprocessRunner(), parent=parent, now=now)
+    ids = [register_host(store, h, remote=False, via="local", now=now)["host"]["id"]
+           for h in found["hosts"]]
+    return {"hosts": ids, "errors": found["errors"], "snapshotHash": snapshot(store, now=now)["hash"]}
 
 
 # -- recording (Wave G, spec/06-recording) -----------------------------------
