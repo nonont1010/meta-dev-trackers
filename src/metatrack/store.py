@@ -256,6 +256,103 @@ class Store:
                 raise StorageError("io_error", str(e)) from e
         return True
 
+    # -- recordings (Wave G) -------------------------------------------------
+    # These helpers do not take the lock: `metatrack.recording` wraps each
+    # read-modify-write in `store.locked()` so meta and blobs change together.
+
+    @contextmanager
+    def locked(self):
+        with self._locked():
+            yield
+
+    def _recordings_root(self) -> Path:
+        return self._root / ".tracker" / "recordings"
+
+    def recording_dir(self, rec_id: str) -> Path:
+        rec_id = validate_id(rec_id, field="recording")
+        return self._recordings_root() / rec_id
+
+    def list_recording_ids(self) -> list[str]:
+        root = self._recordings_root()
+        if not root.is_dir():
+            return []
+        out = []
+        for p in root.iterdir():
+            if p.is_dir() and not p.is_symlink() and (p / "meta.json").is_file():
+                try:
+                    out.append(validate_id(p.name, field="recording"))
+                except Exception:  # noqa: BLE001 - skip stray dirs
+                    continue
+        return sorted(out)
+
+    def read_recording_meta(self, rec_id: str) -> dict | None:
+        path = self.recording_dir(rec_id) / "meta.json"
+        try:
+            obj = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+            return None
+        if isinstance(obj, dict) and obj.get("id") == rec_id:
+            return obj
+        return None
+
+    def write_recording_meta(self, meta: dict) -> None:
+        d = self.recording_dir(meta.get("id"))
+        data = json.dumps(meta, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        self._atomic_write(d / "meta.json", data)
+
+    def write_recording_blob(self, rec_id: str, sub: str, name: str, data: bytes) -> Path:
+        if sub not in ("audio", "shots"):
+            raise StorageError("io_error", f"bad recording subdir {sub!r}")
+        target = self.recording_dir(rec_id) / sub / name
+        self._atomic_write(target, data)
+        return target
+
+    def append_recording_line(self, rec_id: str, line: bytes) -> None:
+        d = self.recording_dir(rec_id)
+        d.mkdir(parents=True, exist_ok=True)
+        fd = os.open(str(d / "states.jsonl"), os.O_CREAT | os.O_WRONLY | os.O_APPEND, 0o644)
+        try:
+            os.write(fd, line)
+        finally:
+            os.close(fd)
+
+    def delete_recording_dir(self, rec_id: str) -> None:
+        import shutil
+
+        d = self.recording_dir(rec_id)
+        if d.is_symlink():
+            d.unlink()
+            return
+        try:
+            shutil.rmtree(d)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            raise StorageError("io_error", str(e)) from e
+
+    def read_recording_config(self) -> dict | None:
+        path = self._root / ".tracker" / "recording.json"
+        try:
+            obj = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return None
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+            return {"__invalid__": True}
+        return obj if isinstance(obj, dict) else {"__invalid__": True}
+
+    def write_recording_config(self, config: dict | None) -> None:
+        """Write changed keys, or delete the file when `config` is None."""
+        target = self._tracker_dir() / "recording.json"
+        with self._locked():
+            if config is None:
+                try:
+                    target.unlink()
+                except FileNotFoundError:
+                    pass
+                return
+            data = json.dumps(config, indent=2, sort_keys=True).encode("utf-8")
+            self._atomic_write(target, data)
+
     def read_presets(self) -> list[dict]:
         path = self._root / ".tracker" / "sound-presets.json"
         if not path.exists():

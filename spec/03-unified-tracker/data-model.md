@@ -10,10 +10,14 @@ Compatible with swarm-tracker `PROTOCOL.md` (`46ab9b8`) and gantt-swarm-tracker 
   events/<agentId>.jsonl
   checks/<name>.json
   tokens/<agentId>.json
+  recording.json            # Wave G: only changed recording limits; missing keys take defaults
+  recordings/<id>/          # Wave G: meta.json, audio/NNNNNN.<ext>, shots/NNNNNN.<ext>, states.jsonl
   loc-history.json          # tolerated if an older server wrote it; this milestone does not append to it
 ```
 
 `resolve_artifact` may return a file only when its realpath is inside `<root>/out/shots`, `<root>/out/previews`, or `<root>/dist`. A file in any other directory, including `<root>/out/notes.txt`, is `None`. `<root>/docs/swarm/prompts/<id>.md` is where manifest compilation writes prompts (paths must stay under `<root>`).
+
+Wave G recordings: `<id>` is `rec-YYYYMMDD-HHMMSS` (UTC). Keys, bounds and the `meta.json` shape are in `spec/06-recording/spec.md`. Older servers ignore these paths. They can be large and private; ignore `.tracker/recordings` in git.
 
 ## Identifiers
 

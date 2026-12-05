@@ -8,6 +8,7 @@
 - [Modules](#modules)
 - [Snapshot](#snapshot)
 - [Disk](#disk)
+- [Recording](#recording)
 - [Derived state](#derived-state)
 
 ## Shape
@@ -34,6 +35,7 @@ A larger drawing is in [diagrams/](diagrams/README.md).
 | `commands` | The only mutators: init, event, set, check, phase, tokens, import, manifest, app, docs, presets, feedback, snapshot |
 | `studio` | Scales, episodes, mix, preset upsert. Playback is `resources/studio.js` |
 | `docs` | Project book jail: `README.md` and `docs/**/*.md` |
+| `recording` | Studio recording: config, audio chunks, shots, state frames, limits, `tick` |
 | `feedback` | Append-only `.tracker/feedback.jsonl` |
 | `bindings` | One key and button table for the TUI and the GUI |
 | `cli` | argv, exit codes, aliases |
@@ -57,9 +59,22 @@ A larger drawing is in [diagrams/](diagrams/README.md).
 <root>/.tracker/tokens/<id>.json
 <root>/.tracker/sound-presets.json
 <root>/.tracker/feedback.jsonl
+<root>/.tracker/recording.json
+<root>/.tracker/recordings/<id>/
 ```
 
 Agent, phase, and check ids match `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`. Messages longer than 2000 characters are stored truncated and the result sets `truncated` true.
+
+## Recording
+
+```
+page ── POST raw chunks ──> web ── recording.py ──> .tracker/recordings/<id>/
+serve loop ── tick every 1 s while active ──> recording.py ── state frame ──> states.jsonl
+```
+
+The page records audio with `MediaRecorder` and posts each chunk as a raw body to `/api/recordings/<id>/audio`. Shots go to `.../shot`. `web` hands the bytes to `recording.py`, which checks the limits and writes under `.tracker/recordings/<id>/`. `serve` runs `tick` every second while a recording is active, and looks for one every 5 seconds when none is. `tick` stops a recording that reached its age limit and writes a state frame when one is due. The TUI and GUI refresh and `meta-track record tick` call it too. It is safe with several callers, because the meta update runs under the store lock.
+
+Files are served only through `audio_stream` and `shot_path`, which validate the id and index and never join a request path. The snapshot carries only `studio.recording = {active, count}`, which changes on start, stop and delete, not on each chunk. See [spec/06-recording/spec.md](../spec/06-recording/spec.md).
 
 ## Derived state
 

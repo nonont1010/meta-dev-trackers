@@ -10,6 +10,7 @@
 - [Environment](#environment)
 - [Exit codes](#exit-codes)
 - [Web](#web)
+- [Recording](#recording)
 
 ## Prerequisites
 
@@ -61,6 +62,13 @@ Global options may appear before or after the command: `--root DIR`, `--json`.
 | `host add ID --kind cloud\|metal\|vm\|container [--parent ID] [--label TEXT]` | Add a host by hand, such as a cloud account to group VMs under. |
 | `host rm ID` | Remove a host. Its children show as orphans. |
 | `hosts [--tree]` | Registered hosts, or the tree of hosts with the agents running on each. |
+| `record start [--label L]` | Start a recording. Only one can be active. |
+| `record stop` | Stop the active recording. |
+| `record status` | One line: `rec <id> <elapsed> <size> of <limit>, stops at <max>` or `not recording`. |
+| `record tick` | Stop the active recording if it has reached a limit, and write a state frame if one is due. |
+| `record config [--max-hours H] [--max-mb N] [--total-gb N] [--audio on\|off] [--bitrate N] [--chunk-sec N] [--states on\|off] [--state-every N] [--shots on\|off] [--shot-every N] [--shot-width N] [--shot-quality Q] [--shot-max-kb N] [--reset]` | Show or change `.tracker/recording.json`. `--reset` deletes it first. |
+| `recordings` | List recordings, newest first, with total bytes. |
+| `recordings rm ID` | Delete a stopped recording. |
 | `serve [--host HOST] [--port PORT] [--scrape-every SECONDS]` | Web UI. Default `127.0.0.1:4780`. `--scrape-every` (at least 5) runs `scrape` in the background. |
 | `tui` | Curses UI. |
 | `gui` | Tk window. |
@@ -92,3 +100,50 @@ Help is `meta-track --help`. Putting `--help` after `serve` is parsed as a serve
 ## Web
 
 `GET /healthz` returns `ok`. `GET /api/state` returns the snapshot. `GET /api/stream` sends the snapshot when the hash changes. POST bodies are at most 65536 bytes. The page is static; it does not embed the project name on the server. Links use `safeHref` and accept only `http://`, `https://`, or a single-slash path.
+
+Recording routes are listed in [the API contract](../spec/03-unified-tracker/contracts/api.md). `serve` runs `tick` every second while a recording is active, and checks for one every 5 seconds when none is.
+
+## Recording
+
+Studio recording is Wave G. The contract is [spec/06-recording/spec.md](../spec/06-recording/spec.md). A recording has three tracks:
+
+- **Audio.** The web page records the studio's master bus with `MediaRecorder` and uploads a chunk every `chunkSec` seconds.
+- **State frames.** The server stores the tracker snapshot every `stateEverySec` seconds. These are enough to redraw the board at any moment.
+- **Shots.** Optional page images, every `shotEverySec` seconds. The browser asks you to pick a screen or tab first.
+
+Every recording keeps state frames, whichever surface started it. Audio and shots are added only while a dashboard tab is recording. The CLI, TUI (key `R`) and GUI (`record` button) start and stop recordings; only the web page makes sound or takes shots.
+
+Defaults and bounds, kept in `.tracker/recording.json`:
+
+| Key | Default | Bounds |
+|---|---|---|
+| `maxDurationSec` | 86400 (24 h) | 60 to 604800 (7 d) |
+| `maxBytes` | 512 MiB per recording | 1 MiB to 16 GiB |
+| `maxTotalBytes` | 4 GiB for all recordings | 1 MiB to 256 GiB |
+| `audio` | on | on or off |
+| `audioBitrate` | 32000 b/s (24 h is about 346 MB) | 8000 to 256000 |
+| `chunkSec` | 10 | 1 to 60 |
+| `states` | on | on or off |
+| `stateEverySec` | 60 | 5 to 3600 |
+| `shots` | off | on or off |
+| `shotEverySec` | 60 | 5 to 3600 |
+| `shotMaxWidth` | 1280 | 160 to 3840 |
+| `shotQuality` | 0.6 | 0.1 to 0.95 |
+| `shotMaxBytes` | 1 MiB | 16 KiB to 8 MiB |
+
+The file holds only keys you changed. A missing key takes the default. An invalid file means the defaults are used, and nothing is written. An unknown key or an out-of-bounds value is refused with `bad_config`.
+
+Change the config three ways: `meta-track record config ...`, the config form in the web Studio panel, or edit `.tracker/recording.json` by hand. A recording keeps the config it started with. A change applies to the next recording.
+
+A recording stops itself, and `stopReason` in its `meta.json` says why:
+
+| `stopReason` | Meaning |
+|---|---|
+| `user` | You stopped it. |
+| `max_duration` | It reached `maxDurationSec`. |
+| `max_bytes` | The next write would pass `maxBytes`. |
+| `max_total` | The next write would pass `maxTotalBytes` for all recordings. |
+
+After a limit, nothing more is written. `record start` is refused with `quota_full` when the bytes already used are at or above `maxTotalBytes`, and with `recording_active` (HTTP 409) when one is running.
+
+Privacy: shots need you to pick a screen or tab in the browser. Pick one that shows nothing private. Recordings stay under `.tracker/recordings/` in the project and are not sent anywhere. They can be large and can hold audio and screen contents, so consider git-ignoring `.tracker/recordings`.

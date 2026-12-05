@@ -33,6 +33,8 @@ The script prints one line. `PASS` means every selected stage exited 0 and no st
 | torture | crash before replace, stale lock, corrupt plan |
 | security | id traversal and the `/files` jail |
 
+Recording (Wave G) cases TC-REC01 to TC-REC11 are listed in [spec/06-recording/spec.md](../spec/06-recording/spec.md). They cover config bounds, limits and stop reasons, upload validation, the 413 and cross-origin refusals, CLI and HTTP parity, and a simulated 24 h of state frames.
+
 ## What a skip means
 
 A skip fails the stage. A missing Tk install should fail the GUI test on that interpreter, not skip it. Use a Python that imports tkinter when you run the full gate.

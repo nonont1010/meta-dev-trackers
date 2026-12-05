@@ -11,7 +11,7 @@
 
 ## Layout
 
-Everything the tracker owns is under `<root>/.tracker/`. Add that directory to the project's ignore file. `metatrack` does not delete event files when you re-init with `--force`.
+Everything the tracker owns is under `<root>/.tracker/`. Add that directory to the project's ignore file. It includes `.tracker/recording.json` (recording limits) and `.tracker/recordings/` (audio, page snapshots and state frames, which can be large and private). If you track `.tracker` in git, ignore `.tracker/recordings` at least. `metatrack` does not delete event files when you re-init with `--force`.
 
 ## Events
 

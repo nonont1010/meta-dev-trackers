@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from metatrack import commands, feedback as feedback_log
+from metatrack import commands, feedback as feedback_log, recording
 from metatrack.clock import system_now
 from metatrack.errors import (
     CorruptPlan,
@@ -119,6 +120,25 @@ def _post_link(store: Store, body: object, now):
 # allowlist). Every other POST writes tracker state, so a request carrying an
 # Origin other than this server's own is refused. A request with no Origin
 # (curl, scripts, the CLI over HTTP) is allowed.
+def _post_rec_config(store: Store, body: object, now):
+    b = dict(_as_dict(body))
+    reset = bool(b.pop("reset", False))
+    return commands.set_recording_config(store, b, reset=reset, now=now)
+
+
+def _post_rec_start(store: Store, body: object, now):
+    label = _as_dict(body).get("label", "")
+    return commands.record_start(store, label=label, now=now)
+
+
+def _post_rec_stop(store: Store, body: object, now):
+    return commands.record_stop(store, _as_dict(body).get("id"), now=now)
+
+
+def _post_rec_delete(store: Store, body: object, now):
+    return commands.record_delete(store, _as_dict(body).get("id"), now=now)
+
+
 _CORS_ROUTES = frozenset({"/api/feedback", "/api/feedback/ack"})
 
 
@@ -184,9 +204,21 @@ _POST_ROUTES = {
     "/api/plan": _post_plan,
     "/api/app": _post_app,
     "/api/sound-presets": _post_presets,
+    "/api/recordings/config": _post_rec_config,
+    "/api/recordings/start": _post_rec_start,
+    "/api/recordings/stop": _post_rec_stop,
+    "/api/recordings/delete": _post_rec_delete,
     "/api/feedback": _post_feedback,
     "/api/feedback/ack": _post_feedback_ack,
 }
+
+
+class _Responded(Exception):
+    """A raw route already sent its own error response."""
+
+
+_REC_RAW_RE = re.compile(r"^/api/recordings/([^/]+)/(audio|shot)$")
+_REC_GET_RE = re.compile(r"^/api/recordings/([^/]+)(?:/(audio|states|shots/([0-9]+)))?$")
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -258,6 +290,12 @@ class _Handler(BaseHTTPRequestHandler):
                 query = parse_qs(urlsplit(self.path).query)
                 here = query.get("here", ["0"])[-1] in ("1", "true")
                 self._send_json(200, commands.list_sessions(store, here=here))
+            elif path == "/api/recordings":
+                self._send_json(200, commands.list_recordings(store))
+            elif path == "/api/recordings/config":
+                self._send_json(200, {"config": commands.recording_config(store)})
+            elif path.startswith("/api/recordings/"):
+                self._get_recording(store, path)
             elif path == "/studio.js":
                 self._serve_resource("studio.js", "text/javascript; charset=utf-8")
             elif path == "/sidekick.js":
@@ -270,6 +308,45 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_tracker_error(exc)
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
+
+    def _get_recording(self, store: Store, path: str) -> None:
+        m = _REC_GET_RE.match(path)
+        if m is None:
+            self._send_error(404, "not_found", "no such route")
+            return
+        rec_id, what, shot_n = unquote(m.group(1)), m.group(2), m.group(3)
+        if what is None:
+            self._send_json(200, {"recording": commands.get_recording(store, rec_id)})
+        elif what == "states":
+            self._send_json(200, {"states": recording.read_states(store, rec_id)})
+        elif what == "audio":
+            mime, chunks = recording.audio_stream(store, rec_id)
+            self._send_files(mime, chunks)
+        else:
+            mime, p = recording.shot_path(store, rec_id, int(shot_n))
+            self._send_files(mime, [p])
+
+    def _send_files(self, mime: str, paths: list) -> None:
+        sizes = []
+        try:
+            for p in paths:
+                sizes.append(p.stat().st_size)
+        except OSError:
+            raise NotFound("unknown_recording", "recording file is missing")
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(sum(sizes)))
+        self.end_headers()
+        for p, size in zip(paths, sizes):
+            left = size
+            with open(p, "rb") as f:
+                while left > 0:
+                    buf = f.read(min(65536, left))
+                    if not buf:
+                        self.close_connection = True
+                        return
+                    self.wfile.write(buf)
+                    left -= len(buf)
 
     def _serve_resource(self, name: str, content_type: str) -> None:
         path = Path(__file__).resolve().parent / "resources" / name
@@ -388,7 +465,8 @@ class _Handler(BaseHTTPRequestHandler):
         store: Store = self.server.store  # type: ignore[attr-defined]
         path = urlsplit(self.path).path
         handler = _POST_ROUTES.get(path)
-        if handler is None:
+        raw = _REC_RAW_RE.match(path) if handler is None else None
+        if handler is None and raw is None:
             self._send_error(404, "not_found", "no such route")
             return
         self._cors_origin = None
@@ -406,13 +484,43 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send_tracker_error(exc)
                 return
         try:
-            body = self._read_json_body()
-            result = handler(store, body, system_now())
+            if raw is not None:
+                result = self._post_raw(store, unquote(raw.group(1)), raw.group(2))
+            else:
+                body = self._read_json_body()
+                result = handler(store, body, system_now())
             self._send_json(200, {**result, "ok": True})
+        except _Responded:
+            pass
         except TrackerError as exc:
             self._send_tracker_error(exc)
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
+
+    def _post_raw(self, store: Store, rec_id: str, kind: str) -> dict:
+        length_header = self.headers.get("Content-Length")
+        try:
+            length = int(length_header) if length_header is not None else -1
+        except (TypeError, ValueError):
+            length = -1
+        if length < 0:
+            self.close_connection = True
+            self._send_error(411, "length_required", "a valid Content-Length is required")
+            raise _Responded()
+        if kind == "audio":
+            limit = recording.AUDIO_CHUNK_MAX
+        else:
+            meta = recording.active(store)
+            cfg = meta["config"] if meta and isinstance(meta.get("config"), dict) else commands.recording_config(store)
+            limit = int(cfg.get("shotMaxBytes", recording.DEFAULTS["shotMaxBytes"]))
+        if length > limit:
+            self.close_connection = True
+            self._send_error(413, "body_too_large", f"body exceeds {limit} bytes")
+            raise _Responded()
+        data = self.rfile.read(length) if length > 0 else b""
+        mime = self.headers.get("Content-Type") or ""
+        fn = commands.append_audio if kind == "audio" else commands.append_shot
+        return fn(store, rec_id, data, mime, now=system_now())
 
     def _read_json_body(self) -> object:
         length_header = self.headers.get("Content-Length")
@@ -470,6 +578,39 @@ def start_scraper(store: Store, every: float) -> threading.Event:
     stop = threading.Event()
     threading.Thread(
         target=scrape_loop, args=(store, every, stop),
+        kwargs={"log": lambda msg: print(msg, file=sys.stderr, flush=True)}, daemon=True,
+    ).start()
+    return stop
+
+
+RECORD_TICK_SEC = 1.0
+RECORD_IDLE_SEC = 5.0
+
+
+def recorder_loop(store: Store, stop: threading.Event, *, now=system_now, log=None) -> None:
+    """Call record_tick every RECORD_TICK_SEC while a recording is active,
+    else check every 5 s. A TrackerError is logged once per distinct code."""
+    last_code = None
+    wait = RECORD_IDLE_SEC
+    while not stop.wait(wait):
+        try:
+            commands.record_tick(store, now=now())
+            last_code = None
+            wait = RECORD_TICK_SEC if recording.active(store) else RECORD_IDLE_SEC
+        except TrackerError as exc:
+            if exc.code != last_code and log is not None:
+                log(f"record: {exc.code}")
+            last_code = exc.code
+            wait = RECORD_IDLE_SEC
+
+
+def start_recorder(store: Store) -> threading.Event:
+    """Run recorder_loop in a daemon thread. Set the returned event to stop it."""
+    import sys
+
+    stop = threading.Event()
+    threading.Thread(
+        target=recorder_loop, args=(store, stop),
         kwargs={"log": lambda msg: print(msg, file=sys.stderr, flush=True)}, daemon=True,
     ).start()
     return stop

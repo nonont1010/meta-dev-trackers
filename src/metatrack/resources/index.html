@@ -15,6 +15,11 @@
     --sans: system-ui, "Segoe UI", Roboto, sans-serif;
   }
   * { box-sizing: border-box; }
+  #rec-list { list-style: none; padding: 0; }
+  #rec-list li { border-top: 1px solid var(--line); padding: 6px 0; }
+  .rec-shots img { height: 56px; margin: 2px; border: 1px solid var(--line); }
+  #rec-config label { display: inline-block; margin: 2px 10px 2px 0; }
+  #rec-config input[type=number] { width: 7em; }
   body {
     margin: 0; padding: 16px 18px 48px; color: var(--ink);
     font: 14px/1.4 var(--sans);
@@ -191,6 +196,30 @@
   <div id="mix"></div>
   <button type="button" id="play">Play</button>
   <ul id="presets"></ul>
+  <div id="recorder">
+    <h3>Recording</h3>
+    <button type="button" id="rec-toggle">Record</button>
+    <label><input type="checkbox" id="rec-shots"> with snapshots</label>
+    <span id="rec-elapsed">00:00:00</span>
+    <span id="rec-bytes">0 B sent</span>
+    <span id="rec-limits"></span>
+    <div id="rec-status" role="status" aria-live="polite"></div>
+    <div id="rec-total"></div>
+    <ul id="rec-list"></ul>
+    <form id="rec-config">
+      <label>Max hours <input type="number" name="maxHours" min="0.02" step="any"></label>
+      <label>Max MiB <input type="number" name="maxMiB" min="1" step="1"></label>
+      <label>Audio bitrate <input type="number" name="audioBitrate" min="8000" step="1000"></label>
+      <label>Chunk seconds <input type="number" name="chunkSec" min="1" max="60"></label>
+      <label>State every (s) <input type="number" name="stateEverySec" min="5" max="3600"></label>
+      <label><input type="checkbox" name="shots"> Snapshots</label>
+      <label>Shot every (s) <input type="number" name="shotEverySec" min="5" max="3600"></label>
+      <label>Shot max width <input type="number" name="shotMaxWidth" min="160" max="3840"></label>
+      <label>Shot quality <input type="number" name="shotQuality" min="0.1" max="0.95" step="0.05"></label>
+      <button type="submit">Save recording config</button>
+      <span id="rec-config-status" role="status" aria-live="polite"></span>
+    </form>
+  </div>
 </section>
 
 <section>
@@ -230,6 +259,7 @@ function clear(el) {
   while (el.firstChild) el.removeChild(el.firstChild);
 }
 
+var recSeen = null;
 var QUIET_MS = 15 * 60 * 1000;
 var lastAgents = [];
 
@@ -363,6 +393,12 @@ function render(snap) {
   var mix = (snap.studio && snap.studio.mix) || {};
   setText("mix", "melody " + (mix.melody == null ? "" : mix.melody) + "  bubbles " + (mix.bubbles == null ? "" : mix.bubbles) + "  magnetosphere " + (mix.magnetosphere == null ? "" : mix.magnetosphere) + "  drone " + (mix.drone == null ? "" : mix.drone) + "  tempo " + (mix.tempo == null ? "" : mix.tempo));
   if (window.metatrackStudio) window.metatrackStudio.apply(snap);
+  var recSnap = snap.studio && snap.studio.recording;
+  var recKey = recSnap ? String(recSnap.active) + ":" + String(recSnap.count) : "";
+  if (recKey !== recSeen) {
+    recSeen = recKey;
+    if (typeof loadRecordings === "function") loadRecordings();
+  }
 
   var feedbackEl = document.getElementById("feedback");
   clear(feedbackEl);
@@ -545,6 +581,168 @@ document.getElementById("play").addEventListener("click", function () {
   window.metatrackStudio.play(reduced);
   this.textContent = window.metatrackStudio.enabled() ? "Stop" : "Play";
 });
+
+var recCfg = null;
+var recLastKey = null;
+
+function fmtBytes(n) {
+  n = n || 0;
+  if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " GiB";
+  if (n >= 1048576) return (n / 1048576).toFixed(1) + " MiB";
+  if (n >= 1024) return (n / 1024).toFixed(1) + " KiB";
+  return n + " B";
+}
+
+function fmtClock(sec) {
+  sec = Math.max(0, Math.floor(sec || 0));
+  var p = function (v) { return (v < 10 ? "0" : "") + v; };
+  return p(Math.floor(sec / 3600)) + ":" + p(Math.floor(sec / 60) % 60) + ":" + p(sec % 60);
+}
+
+function fmtDuration(a, b) {
+  var s = parseStamp(a), e = parseStamp(b);
+  if (s == null || e == null) return "";
+  return fmtClock((e - s) / 1000);
+}
+
+function limitText(cfg) {
+  if (!cfg) return "";
+  var h = cfg.maxDurationSec / 3600;
+  return "stops at " + (h >= 1 ? (Math.round(h * 10) / 10) + "h" : Math.round(cfg.maxDurationSec / 60) + "m") +
+    " / " + fmtBytes(cfg.maxBytes);
+}
+
+function recSetStatus(text) { setText("rec-status", text); }
+
+function recFill(cfg) {
+  recCfg = cfg;
+  var f = document.getElementById("rec-config");
+  f.elements.maxHours.value = Math.round(cfg.maxDurationSec / 36) / 100;
+  f.elements.maxMiB.value = Math.round(cfg.maxBytes / 1048576);
+  ["audioBitrate", "chunkSec", "stateEverySec", "shotEverySec", "shotMaxWidth", "shotQuality"].forEach(function (k) {
+    f.elements[k].value = cfg[k];
+  });
+  f.elements.shots.checked = !!cfg.shots;
+  setText("rec-limits", limitText(cfg));
+}
+
+function recLoadConfig(updateBox) {
+  return fetch("/api/recordings/config").then(function (r) { return r.json(); }).then(function (b) {
+    var cfg = b.config || b;
+    recFill(cfg);
+    if (updateBox) document.getElementById("rec-shots").checked = !!cfg.shots;
+  }).catch(function () { /* config is optional for first paint */ });
+}
+
+function recRow(r) {
+  var li = document.createElement("li");
+  var head = document.createElement("div");
+  var parts = [r.label ? r.label + " (" + r.id + ")" : r.id];
+  parts.push(r.stoppedAt ? fmtDuration(r.startedAt, r.stoppedAt) : "recording");
+  parts.push(fmtBytes(r.bytes));
+  if (r.stopReason) parts.push("stopped: " + r.stopReason);
+  head.textContent = parts.join("  ");
+  li.appendChild(head);
+  var idq = encodeURIComponent(r.id);
+  if (r.audioChunks > 0) {
+    var a = document.createElement("audio");
+    a.controls = true;
+    a.preload = "none";
+    a.src = "/api/recordings/" + idq + "/audio";
+    a.setAttribute("aria-label", "Audio of " + r.id);
+    li.appendChild(a);
+  }
+  if (r.shots > 0) {
+    var strip = document.createElement("div");
+    strip.className = "rec-shots";
+    var n = Math.min(12, r.shots);
+    for (var i = 0; i < n; i++) {
+      var idx = n === 1 ? 1 : 1 + Math.round(i * (r.shots - 1) / (n - 1));
+      var img = document.createElement("img");
+      img.loading = "lazy";
+      img.alt = "Shot " + idx + " of " + r.id;
+      img.src = "/api/recordings/" + idq + "/shots/" + idx;
+      strip.appendChild(img);
+    }
+    li.appendChild(strip);
+  }
+  var del = document.createElement("button");
+  del.type = "button";
+  del.textContent = "Delete";
+  del.setAttribute("aria-label", "Delete " + r.id);
+  del.disabled = !r.stoppedAt;
+  del.addEventListener("click", function () {
+    postJson("/api/recordings/delete", {id: r.id}).then(function (b) {
+      if (b && b.error) recSetStatus(errText(b));
+      loadRecordings();
+    });
+  });
+  li.appendChild(del);
+  return li;
+}
+
+function loadRecordings() {
+  return fetch("/api/recordings").then(function (r) { return r.json(); }).then(function (b) {
+    var list = document.getElementById("rec-list");
+    clear(list);
+    (b.recordings || []).forEach(function (r) { list.appendChild(recRow(r)); });
+    var cfg = b.config || recCfg || {};
+    setText("rec-total", "Stored " + fmtBytes(b.totalBytes) + (cfg.maxTotalBytes ? " of " + fmtBytes(cfg.maxTotalBytes) : ""));
+  }).catch(function () { recSetStatus("could not load recordings"); });
+}
+
+function recRender(st) {
+  var btn = document.getElementById("rec-toggle");
+  btn.textContent = st.recording ? "Stop" : "Record";
+  btn.disabled = !!st.starting;
+  document.getElementById("rec-shots").disabled = st.recording || st.starting;
+  setText("rec-elapsed", fmtClock(st.elapsedSec));
+  setText("rec-bytes", fmtBytes(st.bytes) + " sent");
+  if (st.config) setText("rec-limits", limitText(st.config));
+  var play = document.getElementById("play");
+  if (window.metatrackStudio) play.textContent = window.metatrackStudio.enabled() ? "Stop" : "Play";
+  var msg = st.recording ? "Recording " + (st.id || "") : "Not recording";
+  if (st.error) msg = "Could not start: " + st.error;
+  else if (!st.recording && st.stopReason) msg = "Stopped: " + st.stopReason;
+  if (st.note) msg += ". " + st.note;
+  var key = msg;
+  if (key !== recLastKey) { recLastKey = key; recSetStatus(msg); }
+  if (!st.recording) loadRecordings();
+}
+
+(function () {
+  var S = window.metatrackStudio;
+  if (!S || !S.recorder) return;
+  S.recorder.onchange = recRender;
+  document.getElementById("rec-toggle").addEventListener("click", function () {
+    var st = S.recorder.state();
+    if (st.recording) { S.recorder.stop().then(loadRecordings); return; }
+    var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    S.recorder.start({reducedMotion: reduced, shots: document.getElementById("rec-shots").checked})
+      .then(loadRecordings);
+  });
+  document.getElementById("rec-config").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var f = ev.target.elements;
+    var num = function (k) { return Number(f[k].value); };
+    var body = {
+      maxDurationSec: Math.round(num("maxHours") * 3600),
+      maxBytes: Math.round(num("maxMiB") * 1048576),
+      audioBitrate: num("audioBitrate"), chunkSec: num("chunkSec"),
+      stateEverySec: num("stateEverySec"), shots: f.shots.checked,
+      shotEverySec: num("shotEverySec"), shotMaxWidth: num("shotMaxWidth"),
+      shotQuality: num("shotQuality")
+    };
+    postJson("/api/recordings/config", body).then(function (b) {
+      if (b && b.error) { setText("rec-config-status", b.error.code || "bad_config"); return; }
+      setText("rec-config-status", "saved");
+      recLoadConfig(true);
+    }).catch(function () { setText("rec-config-status", "failed"); });
+  });
+  recLoadConfig(true);
+  loadRecordings();
+  recRender(S.recorder.state());
+})();
 
 function loadBook() {
   fetch("/api/docs").then(function (r) { return r.json(); }).then(function (data) {

@@ -102,6 +102,10 @@ Engine.prototype.ensureAudio = function () {
   master.gain.value = this.cfg.master * 0.72;
   comp.connect(master);
   master.connect(ctx.destination);
+  if (ctx.createMediaStreamDestination) {
+    this.recDest = ctx.createMediaStreamDestination();
+    master.connect(this.recDest);
+  }
 
   var chMelody = ctx.createGain();
   var chBubbles = ctx.createGain();
@@ -581,6 +585,233 @@ function play(reducedMotion) {
   engine.start();
 }
 
+var MIMES = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/webm", "audio/mp4"];
+
+function pickMime() {
+  if (typeof MediaRecorder === "undefined" || !MediaRecorder.isTypeSupported) return "";
+  for (var i = 0; i < MIMES.length; i++) {
+    if (MediaRecorder.isTypeSupported(MIMES[i])) return MIMES[i];
+  }
+  return "";
+}
+
+var rec = {
+  listeners: [], onchange: null,
+  st: {recording: false, starting: false, id: null, startedAt: 0, bytes: 0, config: null,
+       stopReason: "", note: "", shots: 0, error: ""},
+  mr: null, queue: null, timers: [], stream: null, video: null, mime: ""
+};
+
+function recNotify() {
+  if (typeof rec.onchange === "function") {
+    try { rec.onchange(recState()); } catch (err) { /* ignore a UI error */ }
+  }
+}
+
+function recState() {
+  var s = rec.st;
+  return {recording: s.recording, starting: s.starting, id: s.id, startedAt: s.startedAt,
+          elapsedSec: s.recording ? Math.floor((Date.now() - s.startedAt) / 1000) : 0,
+          bytes: s.bytes, config: s.config, stopReason: s.stopReason, note: s.note,
+          shots: s.shots, error: s.error};
+}
+
+function recFetchJson(path, opts) {
+  return fetch(path, opts).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (body) {
+      return {status: r.status, ok: r.ok, body: body};
+    });
+  });
+}
+
+function recErrCode(res) {
+  var e = res && res.body && res.body.error;
+  return (e && e.code) || ("http_" + (res ? res.status : 0));
+}
+
+function recEnqueue(task) {
+  rec.queue = (rec.queue || Promise.resolve()).then(task).catch(function () { /* keep the queue alive */ });
+  return rec.queue;
+}
+
+function recUpload(path, blob, mime) {
+  var id = rec.st.id;
+  return fetch(path, {method: "POST", headers: {"Content-Type": mime}, body: blob}).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (body) {
+      if (id !== rec.st.id) return;
+      if (r.status === 409 || (body && body.stopped)) {
+        var reason = (body && body.recording && body.recording.stopReason) || (r.status === 409 ? "not_recording" : "server");
+        recStopLocal(reason, false);
+        return;
+      }
+      if (r.ok) {
+        rec.st.bytes += blob.size;
+        if (rec.st.config && rec.st.bytes >= rec.st.config.maxBytes) recStopLocal("max_bytes", true);
+        recNotify();
+      } else if (r.status !== 400 && r.status !== 429) {
+        rec.st.note = "upload failed: " + recErrCode({status: r.status, body: body});
+        recNotify();
+      }
+    });
+  });
+}
+
+function recClearTimers() {
+  rec.timers.forEach(function (t) { clearInterval(t); clearTimeout(t); });
+  rec.timers = [];
+}
+
+function recStopMedia() {
+  if (rec.stream) {
+    rec.stream.getTracks().forEach(function (t) { t.stop(); });
+    rec.stream = null;
+  }
+  rec.video = null;
+}
+
+function recStopLocal(reason, tellServer) {
+  if (!rec.st.recording) return Promise.resolve();
+  var id = rec.st.id;
+  rec.st.recording = false;
+  rec.st.stopReason = reason;
+  recClearTimers();
+  recStopMedia();
+  var mr = rec.mr;
+  rec.mr = null;
+  var done = Promise.resolve();
+  if (mr && mr.state !== "inactive") {
+    done = new Promise(function (resolve) {
+      mr.addEventListener("stop", function () { resolve(); });
+      try { mr.stop(); } catch (err) { resolve(); }
+    });
+  }
+  recNotify();
+  return done.then(function () { return rec.queue || Promise.resolve(); }).then(function () {
+    if (!tellServer) return null;
+    return fetch("/api/recordings/stop", {method: "POST", headers: {"Content-Type": "application/json"},
+                                          body: JSON.stringify({id: id})}).catch(function () { return null; });
+  }).then(function () { recNotify(); });
+}
+
+function recTakeShot(cfg) {
+  var v = rec.video;
+  if (!v || !v.videoWidth) return;
+  var scale = Math.min(1, cfg.shotMaxWidth / v.videoWidth);
+  var c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(v.videoWidth * scale));
+  c.height = Math.max(1, Math.round(v.videoHeight * scale));
+  c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+  var id = rec.st.id;
+  c.toBlob(function (blob) {
+    if (!blob || blob.size > cfg.shotMaxBytes || id !== rec.st.id || !rec.st.recording) return;
+    recEnqueue(function () {
+      return recUpload("/api/recordings/" + encodeURIComponent(id) + "/shot", blob, "image/jpeg")
+        .then(function () { rec.st.shots += 1; });
+    });
+  }, "image/jpeg", cfg.shotQuality);
+}
+
+function recStartShots(cfg) {
+  var md = navigator.mediaDevices;
+  if (!md || !md.getDisplayMedia) {
+    rec.st.note = "snapshots are not available in this browser";
+    return Promise.resolve();
+  }
+  return md.getDisplayMedia({video: {frameRate: 1}, audio: false}).then(function (stream) {
+    rec.stream = stream;
+    var v = document.createElement("video");
+    v.muted = true;
+    v.srcObject = stream;
+    rec.video = v;
+    var p = v.play();
+    if (p && p.catch) p.catch(function () { /* frames may still arrive */ });
+    stream.getTracks().forEach(function (t) {
+      t.addEventListener("ended", function () {
+        if (rec.stream === stream) { rec.st.note = "screen sharing ended; snapshots stopped"; recStopMedia(); recNotify(); }
+      });
+    });
+    rec.timers.push(setInterval(function () { recTakeShot(cfg); }, cfg.shotEverySec * 1000));
+  }, function () {
+    rec.st.note = "screen capture declined; recording without snapshots";
+  });
+}
+
+function recStartAudio(cfg) {
+  if (!cfg.audio) return true;
+  var dest = engine.recDest;
+  var mime = pickMime();
+  if (!dest || !mime) {
+    rec.st.note = "audio recording is not available in this browser";
+    return false;
+  }
+  rec.mime = mime;
+  var mr = new MediaRecorder(dest.stream, {mimeType: mime, audioBitsPerSecond: cfg.audioBitrate});
+  rec.mr = mr;
+  var id = rec.st.id;
+  mr.ondataavailable = function (ev) {
+    var blob = ev.data;
+    if (!blob || !blob.size || id !== rec.st.id) return;
+    recEnqueue(function () {
+      return recUpload("/api/recordings/" + encodeURIComponent(id) + "/audio", blob, blob.type || mime);
+    });
+  };
+  mr.start(cfg.chunkSec * 1000);
+  return true;
+}
+
+function recStart(opts) {
+  opts = opts || {};
+  if (rec.st.recording || rec.st.starting) return Promise.resolve(recState());
+  rec.st.starting = true;
+  rec.st.error = "";
+  rec.st.note = "";
+  rec.st.stopReason = "";
+  recNotify();
+  var fail = function (code) {
+    rec.st.starting = false;
+    rec.st.error = code;
+    recNotify();
+    return recState();
+  };
+  return recFetchJson("/api/recordings/config").then(function (res) {
+    if (!res.ok) return fail(recErrCode(res));
+    var cfg = res.body.config || res.body;
+    if (cfg.audio) {
+      if (!engine.enabled) {
+        var reduced = !!opts.reducedMotion;
+        if (!play_allowed(reduced, true)) return fail("audio_blocked");
+        if (!engine.start()) return fail("audio_unavailable");
+      }
+    }
+    return recFetchJson("/api/recordings/start", {method: "POST", headers: {"Content-Type": "application/json"},
+                                                    body: JSON.stringify({label: opts.label || ""})}).then(function (sres) {
+      if (!sres.ok) return fail(recErrCode(sres));
+      var meta = sres.body.recording || sres.body;
+      rec.st.id = meta.id;
+      rec.st.config = cfg;
+      rec.st.bytes = 0;
+      rec.st.shots = 0;
+      rec.st.startedAt = Date.now();
+      rec.st.recording = true;
+      rec.st.starting = false;
+      rec.queue = Promise.resolve();
+      try { recStartAudio(cfg); } catch (err) { rec.st.note = "audio recording failed to start"; }
+      rec.timers.push(setInterval(function () {
+        if ((Date.now() - rec.st.startedAt) / 1000 >= cfg.maxDurationSec) recStopLocal("max_duration", true);
+        else recNotify();
+      }, 1000));
+      var shots = opts.shots === undefined ? cfg.shots : !!opts.shots;
+      var after = shots ? recStartShots(cfg) : Promise.resolve();
+      return after.then(function () { recNotify(); return recState(); });
+    });
+  }).catch(function () { return fail("network"); });
+}
+
+function recStop() {
+  return recStopLocal("user", true).then(recState);
+}
+
+
 window.metatrackStudio = {
   play_allowed: play_allowed,
   play: play,
@@ -589,5 +820,8 @@ window.metatrackStudio = {
   enabled: function () { return engine.enabled; },
   SCALE_IDS: Object.keys(SCALES),
   EPISODE_IDS: Object.keys(EPISODES),
-  failedCount: 0
+  failedCount: 0,
+  recorder: {start: recStart, stop: recStop, state: recState,
+             get onchange() { return rec.onchange; },
+             set onchange(fn) { rec.onchange = fn; }}
 };

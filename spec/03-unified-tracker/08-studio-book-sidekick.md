@@ -66,7 +66,7 @@ Changes:
 
 | Feature | Reason |
 |---|---|
-| MP4 recorder, Chrome, ffmpeg | Needs extra binaries. The snapshot is enough to redraw state. |
+| MP4 recorder, Chrome, ffmpeg | Needs extra binaries, so it stays out. Wave G adds binary-free recording (audio, state frames, optional page snapshots): `spec/06-recording/spec.md`. |
 | Tron palette switcher | Skin. One high-contrast theme stays. |
 | Antigravity session database | Reads `~/.gemini/.../conversation_summaries.db`. Harness-specific. |
 | Transcript token scrape | Same reason as before. Manual `tokens` stays. |

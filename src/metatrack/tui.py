@@ -30,7 +30,8 @@ def _all_tui_keys() -> set[str]:
 
 
 def frame(snapshot: dict, *, selected: int, help_open: bool, panel: str = "",
-          now: datetime | None = None, sessions: dict | None = None, status: str = "") -> str:
+          now: datetime | None = None, sessions: dict | None = None, status: str = "",
+          rec_line: str = "") -> str:
     lines: list[str] = []
     project = snapshot.get("project") or ""
     lines.append(str(project))
@@ -51,6 +52,8 @@ def frame(snapshot: dict, *, selected: int, help_open: bool, panel: str = "",
         lines.append("book")
     elif panel == "studio":
         lines.append("studio")
+        if rec_line:
+            lines.append(rec_line)
     elif panel == "feedback":
         for rec in snapshot.get("feedback") or []:
             lines.append(f"{rec.get('status', '')} {rec.get('text', '')}")
@@ -98,6 +101,10 @@ def apply_key(view_state: dict, key: str) -> dict:
         vs["action"] = "scrape"
         return vs
 
+    if key in BINDINGS["record"]["tui"]:
+        vs["action"] = "record"
+        return vs
+
     for name in ("book", "studio", "feedback", "sessions"):
         if key in BINDINGS[name]["tui"]:
             vs["panel"] = "" if panel == name else name
@@ -140,6 +147,20 @@ def run_tui(store) -> int:
                     )
                 except TrackerError as exc:  # shown, not raised: the TUI keeps running
                     view["status"] = f"scrape: {exc}"
+            if view.pop("action", None) == "record":
+                try:
+                    if commands.record_status(store, now=now)["recording"]:
+                        commands.record_stop(store, now=now)
+                        view["status"] = "recording stopped"
+                    else:
+                        res = commands.record_start(store, now=now)
+                        view["status"] = f"recording {res['recording']['id']}"
+                except TrackerError as exc:
+                    view["status"] = f"record: {exc}"
+            try:
+                commands.record_tick(store, now=now)
+            except Exception as exc:  # shown, not raised
+                view["status"] = f"record: {exc}"
             sessions = None
             if view.get("panel") == "sessions":
                 sessions = commands.list_sessions(store, here=True)
@@ -155,6 +176,7 @@ def run_tui(store) -> int:
                 now=now,
                 sessions=sessions,
                 status=str(view.get("status") or ""),
+                rec_line=commands.record_status(store, now=now)["line"],
             )
             stdscr.erase()
             height, width = stdscr.getmaxyx()

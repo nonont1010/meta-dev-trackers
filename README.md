@@ -6,7 +6,7 @@ One tracker for parallel work. A CLI, a TUI, a Tk window, and a loopback web pag
 
 The web page has no login and binds to `127.0.0.1:4780` unless you pass `--host`.
 
-**Version 0.1.0.** The web page has a sound studio, a project book, phase lanes, and a sidekick dock labeled Tell the agents. MP4 recording and theme switching stay out.
+**Version 0.1.0.** The web page has a sound studio, a project book, phase lanes, and a sidekick dock labeled Tell the agents. Studio recording (audio, state frames, optional page snapshots) is Wave G, with no new binaries. MP4 video and theme switching stay out.
 
 ## Quickstart
 
@@ -61,6 +61,7 @@ Browse the site from a checkout at [docs/index.html](docs/index.html), or on Git
 | `tests/` | smoke through security |
 | `scripts/verify.sh` | One-line gate |
 | `docs/` | Guides and the Pages site |
+| `spec/06-recording/` | Wave G, studio recording |
 | `spec/03-unified-tracker/` | The implementation contract |
 | `assets/logo.svg` | Square mark |
 

@@ -73,8 +73,16 @@ def build_window(store: Store):
     btn_frame = tk.Frame(root)
     btn_frame.pack(fill="x", padx=8, pady=4)
 
+    rec_var = tk.StringVar()
+    tk.Label(root, textvariable=rec_var, anchor="w").pack(fill="x", padx=8)
+
     def refresh_view() -> None:
         now = system_now()
+        try:
+            commands.record_tick(store, now=now)
+            rec_var.set(commands.record_status(store, now=now)["line"])
+        except Exception as exc:  # shown, not raised
+            rec_var.set(f"record: {exc}")
         snap = commands.snapshot(store, now=now)
         spec = layout(snap, now)
         title_var.set(spec["title"])
@@ -255,10 +263,22 @@ def build_window(store: Store):
             names = ", ".join(row.get("name", "") for row in presets.get("presets", [])) or "(none)"
             messagebox.showinfo(
                 "Studio",
-                f"melody {mix.get('melody')} drone {mix.get('drone')} tempo {mix.get('tempo')}\npresets: {names}",
+                f"melody {mix.get('melody')} drone {mix.get('drone')} tempo {mix.get('tempo')}\npresets: {names}\n"
+                + commands.record_status(store, now=system_now())["line"],
             )
         except Exception as exc:
             messagebox.showerror("Studio", str(exc))
+
+    def on_record() -> None:
+        now = system_now()
+        try:
+            if commands.record_status(store, now=now)["recording"]:
+                commands.record_stop(store, now=now)
+            else:
+                commands.record_start(store, now=now)
+        except Exception as exc:
+            messagebox.showerror("Record", str(exc))
+        refresh_view()
 
     def on_feedback() -> None:
         try:
@@ -340,6 +360,7 @@ def build_window(store: Store):
         "feedback": on_feedback,
         "scrape": on_scrape,
         "sessions": on_sessions,
+        "record": on_record,
     }
 
     for cmd_id, entry in BINDINGS.items():

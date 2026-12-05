@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 
 from metatrack import docs as docs_book
-from metatrack import feedback, loc, model, studio, transcripts
+from metatrack import feedback, loc, model, recording, studio, transcripts
 from metatrack.errors import InvalidTransition, NotFound, PathEscape, ValidationError
 from metatrack.store import Store, resolve_artifact
 
@@ -341,7 +341,11 @@ def snapshot(store: Store, *, now: datetime) -> dict:
         feedback=feedback.snapshot_feedback(store),
         hosts=store.read_hosts(),
     )
-    snap["studio"] = {"mix": studio.mix_from_snapshot(snap), "presetCount": studio.preset_count(store)}
+    snap["studio"] = {
+        "mix": studio.mix_from_snapshot(snap),
+        "presetCount": studio.preset_count(store),
+        "recording": recording.snapshot_summary(store),
+    }
     snap["hash"] = ""
     snap["hash"] = model.canonical_hash(snap)
     return snap
@@ -502,3 +506,42 @@ def register_local_host(store: Store, *, as_id: str | None, parent: str | None, 
         host["label"] = label
     via = "shared-fs" if parent and host["kind"] in ("container", "vm", "wsl") else "local"
     return register_host(store, host, remote=False, via=via, now=now)
+
+
+# -- recording (Wave G, spec/06-recording) -----------------------------------
+# Start, stop and delete change the snapshot (studio.recording), so they
+# return snapshotHash like the other mutations. Appends do not change it.
+
+
+def _with_hash(store: Store, result: dict, now: datetime) -> dict:
+    result["snapshotHash"] = snapshot(store, now=now)["hash"]
+    return result
+
+
+def record_start(store: Store, *, label: str = "", now: datetime) -> dict:
+    return _with_hash(store, recording.start(store, label=label, now=now), now)
+
+
+def record_stop(store: Store, rec_id: str | None = None, *, now: datetime) -> dict:
+    return _with_hash(store, recording.stop(store, rec_id, now=now), now)
+
+
+def record_delete(store: Store, rec_id: str, *, now: datetime) -> dict:
+    return _with_hash(store, recording.delete(store, rec_id, now=now), now)
+
+
+def record_tick(store: Store, *, now: datetime) -> dict | None:
+    return recording.tick(store, now=now, snapshot_fn=lambda: snapshot(store, now=now))
+
+
+def record_status(store: Store, *, now: datetime) -> dict:
+    meta = recording.active(store)
+    return {"recording": meta, "line": recording.status_line(meta, now=now)}
+
+
+list_recordings = recording.list_recordings
+get_recording = recording.get
+recording_config = recording.read_config
+set_recording_config = recording.set_config
+append_audio = recording.append_audio
+append_shot = recording.append_shot

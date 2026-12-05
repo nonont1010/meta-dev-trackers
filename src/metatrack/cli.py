@@ -48,6 +48,8 @@ _SUBCOMMAND_WORDS = frozenset(
         "host",
         "hosts",
         "link",
+        "record",
+        "recordings",
         "--init",
         "--check",
         "--phase",
@@ -101,6 +103,12 @@ Commands:
   host add ID --kind cloud|metal|vm|container [--parent ID] [--label TEXT]
   host rm ID
   hosts [--tree]           registered hosts, or the host tree with agents
+  record start [--label TEXT] | stop | status | tick
+  record config [--max-hours H] [--max-mb N] [--total-gb N] [--audio on|off] [--bitrate N]
+                [--chunk-sec N] [--states on|off] [--state-every N] [--shots on|off]
+                [--shot-every N] [--shot-width N] [--shot-quality Q] [--shot-max-kb N] [--reset]
+  recordings               list recordings, newest first
+  recordings rm ID
   serve [--host HOST] [--port PORT] [--scrape-every SECONDS]
   tui, gui
 
@@ -234,6 +242,99 @@ def _emit_result(result: object, *, use_json: bool) -> None:
             print(f"{aid} unchanged")
         for row in result["skipped"]:
             print(f"{row['id']} skipped {row['reason']}")
+
+
+def _mib(n: int) -> str:
+    return f"{n / 1048576:.1f} MiB"
+
+
+def _hms(sec: float) -> str:
+    sec = int(max(0, sec))
+    return f"{sec // 3600:02d}:{sec % 3600 // 60:02d}:{sec % 60:02d}"
+
+
+def _recording_line(m: dict, now) -> str:
+    from datetime import datetime
+
+    def parse(t):
+        return datetime.fromisoformat(t.replace("Z", "+00:00"))
+
+    start = parse(m["startedAt"])
+    end = parse(m["stoppedAt"]) if m.get("stoppedAt") else now
+    return (f"{m['id']} {m['startedAt']} {_hms((end - start).total_seconds())} {_mib(m['bytes'])} "
+            f"{m.get('stopReason') or 'active'} audio={m['audioChunks']} shots={m['shots']} states={m['states']}")
+
+
+def _onoff(raw: str, flag: str) -> bool:
+    if raw not in ("on", "off"):
+        raise ValidationError("bad_config", f"{flag} must be on or off")
+    return raw == "on"
+
+
+def _num(raw: str, flag: str, conv=float) -> float:
+    try:
+        return conv(raw)
+    except ValueError:
+        raise ValidationError("bad_config", f"{flag} needs a number") from None
+
+
+_CONFIG_FLAGS = (
+    ("--max-hours", "maxDurationSec", lambda r, f: int(_num(r, f) * 3600)),
+    ("--max-mb", "maxBytes", lambda r, f: int(_num(r, f) * 1048576)),
+    ("--total-gb", "maxTotalBytes", lambda r, f: int(_num(r, f) * 1073741824)),
+    ("--audio", "audio", _onoff),
+    ("--bitrate", "audioBitrate", lambda r, f: int(_num(r, f, int))),
+    ("--chunk-sec", "chunkSec", lambda r, f: int(_num(r, f, int))),
+    ("--states", "states", _onoff),
+    ("--state-every", "stateEverySec", lambda r, f: int(_num(r, f, int))),
+    ("--shots", "shots", _onoff),
+    ("--shot-every", "shotEverySec", lambda r, f: int(_num(r, f, int))),
+    ("--shot-width", "shotMaxWidth", lambda r, f: int(_num(r, f, int))),
+    ("--shot-quality", "shotQuality", lambda r, f: _num(r, f)),
+    ("--shot-max-kb", "shotMaxBytes", lambda r, f: int(_num(r, f) * 1024)),
+)
+
+
+def _record_cmd(store, args: list[str], now, use_json: bool) -> dict:
+    action = args[0] if args else "status"
+    rest = list(args[1:])
+    if action == "start":
+        label = _take_opt(rest, "--label") or ""
+        result = commands.record_start(store, label=label, now=now)
+        line = f"{result['recording']['id']} started"
+    elif action == "stop":
+        result = commands.record_stop(store, now=now)
+        r = result["recording"]
+        line = f"{r['id']} stopped {r.get('stopReason')}"
+    elif action == "status":
+        result = commands.record_status(store, now=now)
+        line = result["line"]
+    elif action == "tick":
+        meta = commands.record_tick(store, now=now)
+        result = {"recording": meta}
+        line = (f"{meta['id']} states={meta['states']}" if meta else "not recording")
+    elif action == "config":
+        reset = _pop_flag(rest, "--reset")
+        changes: dict = {}
+        for flag, key, conv in _CONFIG_FLAGS:
+            raw = _take_opt(rest, flag)
+            if raw is not None:
+                changes[key] = conv(raw, flag)
+        if rest:
+            raise ValidationError("bad_config", f"unexpected arguments: {' '.join(rest)}")
+        if changes or reset:
+            result = commands.set_recording_config(store, changes, reset=reset, now=now)
+        else:
+            result = {"config": commands.recording_config(store)}
+        line = "\n".join(f"{k} {str(v).lower() if isinstance(v, bool) else v}"
+                         for k, v in result["config"].items())
+    else:
+        raise ValidationError("bad_command", f"unknown record command {action!r}")
+    if use_json:
+        _emit_result(result, use_json=True)
+    else:
+        print(line)
+    return result
 
 
 def _is_int(token: str) -> bool:
@@ -496,6 +597,32 @@ def _dispatch(store: Store, use_json: bool, rest: list[str]) -> int:
                     print(f"{key} {'-' if val is None else str(val).lower() if isinstance(val, bool) else val}")
             return 0
 
+        elif cmd == "record":
+            result = _record_cmd(store, args, now, use_json)
+            return 0
+
+        elif cmd == "recordings":
+            if args and args[0] == "rm":
+                if len(args) != 2:
+                    raise ValidationError("bad_id", "recordings rm requires ID")
+                result = commands.record_delete(store, args[1], now=now)
+                if use_json:
+                    _emit_result(result, use_json=True)
+                else:
+                    print(f"{args[1]} removed")
+                return 0
+            if args:
+                raise ValidationError("bad_command", f"unknown recordings argument {args[0]!r}")
+            result = commands.list_recordings(store)
+            if use_json:
+                _emit_result(result, use_json=True)
+            else:
+                for m in result["recordings"]:
+                    print(_recording_line(m, now))
+                cap = result["config"]["maxTotalBytes"]
+                print(f"total {_mib(result['totalBytes'])} of {_mib(cap)}, {len(result['recordings'])} recordings")
+            return 0
+
         elif cmd == "scrape":
             rest = list(args)
             force = "--force" in rest
@@ -570,6 +697,9 @@ def _dispatch(store: Store, use_json: bool, rest: list[str]) -> int:
             bound = web_serve(store, host, port)
             if every is not None:
                 start_scraper(store, every)
+            from metatrack.web import start_recorder
+
+            start_recorder(store)
             print(f"http://{host}:{bound}/", flush=True)
             try:
                 threading.Event().wait()

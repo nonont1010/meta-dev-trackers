@@ -128,7 +128,7 @@ def agent_events(store: Store, agent_id: str, *, limit: int = 2000) -> dict:
 
 ## Bindings (`metatrack.bindings`)
 
-One table. TUI and GUI both read it. Do not declare a second table. Command ids are `quit`, `help`, `refresh`, `init`, `event`, `set`, `check`, `phase`, `tokens`, `import_tasks`, `manifest`, `app`, `move_next`, `move_prev`. Wave D adds `book` (`B`), `studio` (`S`), and `feedback` (`n`). Wave E adds `scrape` (`T`) and `sessions` (`L`), each a GUI button. The CLI word `plan` dispatches to command id `manifest`. There is no command id `plan`.
+One table. TUI and GUI both read it. Do not declare a second table. Command ids are `quit`, `help`, `refresh`, `init`, `event`, `set`, `check`, `phase`, `tokens`, `import_tasks`, `manifest`, `app`, `move_next`, `move_prev`. Wave D adds `book` (`B`), `studio` (`S`), and `feedback` (`n`). Wave E adds `scrape` (`T`) and `sessions` (`L`), each a GUI button. Wave G adds `record` (`R`), a GUI button that starts or stops a recording (spec/06-recording). The CLI word `plan` dispatches to command id `manifest`. There is no command id `plan`.
 
 ```python
 BINDINGS: dict[str, dict] = {
@@ -208,6 +208,20 @@ Implemented by `metatrack.web.serve(store, host, port, *, poll_interval: float =
 | `POST /api/scrape` | `{id?, force?}` | `scrape` (Wave E) |
 | `GET /api/sessions?here=1` | | `list_sessions` (Wave E) |
 | `POST /api/link` | `{id, harness, session}` | `link_session` (Wave E) |
+| `GET /api/recordings` | | `recording.list_recordings` (Wave G) |
+| `GET /api/recordings/config` | | `read_config` |
+| `POST /api/recordings/config` | partial config, or `{reset: true}` | `set_config` |
+| `POST /api/recordings/start` | `{label?}` | `start`. 409 `recording_active`, 400 `quota_full`. |
+| `POST /api/recordings/stop` | `{id?}` | `stop` |
+| `POST /api/recordings/delete` | `{id}` | `delete`. 409 `recording_active` if it is running. |
+| `POST /api/recordings/<id>/audio` | raw body, `Content-Type` is the chunk MIME type | `append_audio`. At most 4 MiB, else 413 `body_too_large` without reading the body. |
+| `POST /api/recordings/<id>/shot` | raw body, image MIME type | `append_shot`. At most `shotMaxBytes`, else 413. `too_soon` if within half the interval. |
+| `GET /api/recordings/<id>` | | `get` |
+| `GET /api/recordings/<id>/audio` | | the chunks joined in order, `audio_stream` |
+| `GET /api/recordings/<id>/shots/<n>` | | one shot, `shot_path` |
+| `GET /api/recordings/<id>/states` | | `read_states` |
+
+Recording routes: every POST goes through the same-origin guard. The raw-body routes are the only ones not capped at 64 KiB. An id containing `..` is 404. A write after a limit returns `{"stopped": true, ...}` and writes nothing. Full rules are in `spec/06-recording/spec.md`.
 | `GET /files/<rel>` | | bytes, or 404. `rel` goes through `resolve_artifact`. 403 is not used; escape is 404 so existence outside the jail is not confirmed. |
 
 Error JSON: `{"ok": false, "error": {"code": "...", "message": "..."}}`. Status: 400 validation, 404 not found and path escape, 409 transition, 423 lock, 500 corrupt or io. Success JSON is the command result plus `"ok": true`. `GET /api/state` returns the snapshot itself (no `ok` wrapper), matching swarm.
@@ -240,7 +254,7 @@ Python `safe_href` uses the same three accept rules, including the rejection of 
 |---|---|---|
 | `serve` | TUI, GUI | Those surfaces are the interactive views. Starting a second listener is CLI-only. |
 | MCP tools | all | Not a surface in `spec/02-goals.md`. CLI and HTTP are the automation surfaces. |
-| MP4 recorder, Tron palette switcher | all | Still deferred. The sound studio, project book, phase lanes, and sidekick comments are Wave D (`08-studio-book-sidekick.md`), not part of Waves A–C. |
+| MP4 recorder, Tron palette switcher | all | Still deferred. Binary-free studio recording is Wave G (`spec/06-recording/spec.md`). The sound studio, project book, phase lanes, and sidekick comments are Wave D (`08-studio-book-sidekick.md`), not part of Waves A–C. |
 | Studio audio | CLI, TUI, GUI | Those surfaces list and save presets and show `mix_from_snapshot`. Only the web page opens an `AudioContext`. |
 | Linking from the TUI | TUI | The `L` panel lists sessions read-only. `link` is on the CLI, GUI, and web. Wave E (`spec/04-transcript-scraping/spec.md`). |
 | Multipart file upload | web | Import and manifest accept JSON (`tasks`, `manifest` text), not a browser file upload. |
