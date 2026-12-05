@@ -1,0 +1,13 @@
+{
+ "cpus": 12,
+ "env": {
+  "PROCESSOR_ARCHITECTURE": "AMD64"
+ },
+ "hostname": "surface7",
+ "kernel": "11",
+ "machine": "AMD64",
+ "nativeMachine": "ARM64",
+ "osVersion": "11",
+ "processor": "ARMv8 (64-bit) Family 8 Model 1 Revision 201, Qualcomm Technologies Inc",
+ "system": "Windows"
+}

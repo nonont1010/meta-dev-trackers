@@ -45,6 +45,7 @@ _SUBCOMMAND_WORDS = frozenset(
         "feedback",
         "scrape",
         "sessions",
+        "host",
         "link",
         "--init",
         "--check",
@@ -94,6 +95,7 @@ Commands:
   scrape [ID] [--force]    transcript token counts (TRACKER_AGY_HOME, TRACKER_CLAUDE_HOMES)
   sessions [--here]        recent Antigravity and Claude Code sessions
   link ID --harness antigravity|claude --session SESSION
+  host                     this machine: arch, OS, VM or container (writes nothing)
   serve [--host HOST] [--port PORT] [--scrape-every SECONDS]
   tui, gui
 
@@ -428,6 +430,18 @@ def _dispatch(store: Store, use_json: bool, rest: list[str]) -> int:
             else:
                 raise ValidationError("bad_preset", f"unknown preset command {action!r}")
             _emit_result(result, use_json=use_json)
+            return 0
+
+        elif cmd == "host":
+            if args:
+                raise ValidationError("bad_command", f"unknown host command {args[0]!r}")
+            result = commands.host_facts()
+            if use_json:
+                _emit_result(result, use_json=True)
+            else:
+                print(f"id {result['id'] or '-'}")
+                for key, val in result["host"].items():
+                    print(f"{key} {'-' if val is None else str(val).lower() if isinstance(val, bool) else val}")
             return 0
 
         elif cmd == "scrape":

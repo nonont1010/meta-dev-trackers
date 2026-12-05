@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
@@ -420,3 +421,11 @@ def list_sessions(
 def link_session(store: Store, agent_id: str, harness: str, session: str, *, now: datetime) -> dict:
     """Wave E. Set harness and session on a plan agent."""
     return transcripts.link_session(store, agent_id, harness, session, now=now)
+
+
+def host_facts(environ: Mapping[str, str] | None = None) -> dict:
+    """This machine's detected facts and default id. Reads only; writes nothing."""
+    from metatrack.hosts import LocalProbe, default_host_id, detect_host
+
+    probe = LocalProbe(os.environ if environ is None else environ)
+    return {"id": default_host_id(probe), "host": detect_host(probe)}

@@ -1,0 +1,14 @@
+{
+ "cpus": 12,
+ "hostname": "Studio.local",
+ "kernel": "25.1.0",
+ "machine": "x86_64",
+ "osVersion": "26.1",
+ "sysctl": {
+  "hw.memsize": 51539607552,
+  "kern.hv_vmm_present": 0,
+  "machdep.cpu.brand_string": "Apple M4 Pro",
+  "sysctl.proc_translated": 1
+ },
+ "system": "Darwin"
+}

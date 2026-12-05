@@ -1,0 +1,15 @@
+{
+ "cpus": 16,
+ "files": {
+  "/etc/os-release": "PRETTY_NAME=\"Ubuntu 24.04 LTS\"\n",
+  "/proc/cpuinfo": "processor\t: 0\nBogoMIPS\t: 2000.00\nFeatures\t: fp asimd\nCPU implementer\t: 0x41\nCPU architecture: 8\nCPU variant\t: 0x0\nCPU part\t: 0xd4f\nCPU revision\t: 1\n\n",
+  "/proc/meminfo": "MemTotal:       67108864 kB\n",
+  "/proc/sys/kernel/osrelease": "6.8.0-1009-aws\n",
+  "/sys/class/dmi/id/product_name": "c8g.4xlarge\n",
+  "/sys/class/dmi/id/sys_vendor": "Amazon EC2\n"
+ },
+ "hostname": "build-arm1",
+ "kernel": "6.8.0-1009-aws",
+ "machine": "aarch64",
+ "system": "Linux"
+}

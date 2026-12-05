@@ -200,12 +200,19 @@ meta-track --url URL <any command>      # client mode; TRACKER_URL also works
 - `store.py`: `write_host`, `read_hosts`, `delete_host`.
 - `cli.py`, `tui.py`, `gui.py`, `web.py`, `bindings.py`, `resources/index.html`: the surface additions above.
 - Tests: `tests/unit/test_hosts.py`, `test_topology.py`, `test_scan.py`; `tests/security/test_host_privacy.py`, `test_client_url.py`; `tests/integration/test_remote_client.py`, `test_host_parity.py`; `tests/torture/test_topology_cycles.py`, `test_scan_failures.py`; `tests/perf/test_topology.py`.
-- `tests/fixtures/probes/<case>/`: recorded `/proc`, `/sys`, and `os-release` files for each TC-HOST01 case.
+- `tests/fixtures/probes/<case>.json`: one `DictProbe` recording per TC-HOST01 case (file texts by path, env, sysctl values, platform strings).
 - Docs: `data-model.md`, `contracts/api.md`, `docs/running.md`, and a new `docs/how-to.md` section, "Track agents on another machine".
 
 ## Order
 
-1. `normalize_arch`, `detect_host`, and probes (TC-HOST01–03, 07, 08). Pure.
+1. `normalize_arch`, `detect_host`, and probes (TC-HOST01–03, 07, 08). Pure. Built, plus the read-only `meta-track host`. Decisions made while building:
+   - The probe interface is `system, machine, hostname, kernel, read, exists, env, cpu_count, sysctl, os_version, processor, native_machine`. `LocalProbe` raises on any path, env name, or sysctl outside `READ_ALLOW`, `EXISTS_ALLOW`, `ENV_ALLOW`, `SYSCTL_ALLOW`, and records each read. `DictProbe` replays a recording.
+   - `platform.processor()` is called only on Windows, because on POSIX it runs `uname -p`.
+   - Files are read up to 64 KiB. Text fields keep printable characters only, capped at 128.
+   - Amazon EC2 and Google Compute Engine map to `kvm`. EC2 with a `*.metal` product is bare metal.
+   - `arch` is the machine's native arch. Under Rosetta it is `aarch64` with `archRaw` `arm64` and `emulated: true`. On Windows, `IsWow64Process2` (then `PROCESSOR_ARCHITEW6432`) gives the native arch. On Intel Macs the Rosetta sysctl is missing, which means not translated.
+   - Containers are checked in this order: `KUBERNETES_SERVICE_HOST`, `/run/.containerenv`, `/.dockerenv`, then `/proc/1/cgroup` (`kubepods`, `libpod`, `docker`, `lxc`). With cgroup v2 (`0::/`) and no marker file, a container is not detected.
+   - `resolve_host_id(probe, as_id)` order: `--as`, then `TRACKER_HOST`, then the short hostname (the part before the first `.`). An invalid value at any step is `bad_id`.
 2. Host store, commands, agent `host` and `moved`, and `topology` (TC-HOST04–06, TC-TOPO01–04).
 3. Client mode and `/api/host` (TC-REM01–03, TC-P06).
 4. `host scan` (TC-SCAN01–02).
