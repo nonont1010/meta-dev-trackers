@@ -114,9 +114,11 @@ def _post_link(store: Store, body: object, now):
     return commands.link_session(store, b.get("id"), b.get("harness"), b.get("session"), now=now)
 
 
-# Routes that read the home directory or rewrite agent links. A cross-origin
-# page never reaches them, and previewOrigins does not apply.
-_SAME_ORIGIN_ONLY = frozenset({"/api/scrape", "/api/link"})
+# Only the feedback routes accept a cross-origin page (the previewOrigins
+# allowlist). Every other POST writes tracker state, so a request carrying an
+# Origin other than this server's own is refused. A request with no Origin
+# (curl, scripts, the CLI over HTTP) is allowed.
+_CORS_ROUTES = frozenset({"/api/feedback", "/api/feedback/ack"})
 
 
 def _post_import_tasks(store: Store, body: object, now):
@@ -364,7 +366,7 @@ class _Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):  # noqa: N802
         store: Store = self.server.store  # type: ignore[attr-defined]
         path = urlsplit(self.path).path
-        if path not in ("/api/feedback", "/api/feedback/ack"):
+        if path not in _CORS_ROUTES:
             self._send_error(404, "not_found", "no such route")
             return
         try:
@@ -389,13 +391,14 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_error(404, "not_found", "no such route")
             return
         self._cors_origin = None
-        if path in _SAME_ORIGIN_ONLY:
+        if path not in _CORS_ROUTES:
             origin = self.headers.get("Origin")
             host = self.headers.get("Host") or ""
             if origin and origin not in (f"http://{host}", f"https://{host}"):
+                self.close_connection = True
                 self._send_tracker_error(ValidationError("bad_origin", "origin is not allowed"))
                 return
-        if path in ("/api/feedback", "/api/feedback/ack"):
+        else:
             try:
                 self._cors_origin = self._allow_origin(store)
             except TrackerError as exc:

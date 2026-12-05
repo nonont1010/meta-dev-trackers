@@ -149,7 +149,7 @@ New bindings, added to the existing table:
 | `GET /api/sessions?here=1` | | `list_sessions` |
 | `POST /api/link` | `{id, harness, session}` | `link_session` |
 
-Same-origin only. `previewOrigins` from Wave D does **not** apply to these routes. A POST to `/api/scrape` or `/api/link` with an `Origin` that is not `http(s)://<Host>` is 403 `bad_origin`. A request with no `Origin` (CLI, curl) is allowed.
+Same-origin only. `previewOrigins` from Wave D does **not** apply to these routes. A POST to `/api/scrape` or `/api/link` with an `Origin` that is not `http(s)://<Host>` is 403 `bad_origin`. A request with no `Origin` (CLI, curl) is allowed. The same rule now covers every POST route except `/api/feedback` and `/api/feedback/ack`, which keep the `previewOrigins` allowlist. Before this, the other write routes ignored `Origin`, so any web page could POST `text/plain` to a loopback tracker.
 
 ## CLI
 
