@@ -81,7 +81,7 @@ SNAPSHOT_KEYS = {
     "serverTime", "hash", "project", "tagline", "startedAt", "appUrl", "appLabel",
     "targets", "phases", "agents", "counts", "progress", "feed", "checks",
     "gallery", "artifacts", "tokenSummary", "hasPlan", "root",
-    "feedback", "studio",
+    "feedback", "studio", "hosts",
 }
 
 

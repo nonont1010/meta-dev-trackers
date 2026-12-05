@@ -66,6 +66,26 @@ def validate_id(value: object, *, field: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+TARGET_RE = re.compile(r"^[a-z0-9]{1,16}-[a-z0-9_]{1,16}$")
+
+
+def validate_target(value: object) -> str:
+    """A platform tuple such as `linux-aarch64`."""
+    if not isinstance(value, str) or not TARGET_RE.match(value):
+        raise ValidationError("bad_target", f"bad target {value!r}; expected like linux-aarch64")
+    return value
+
+
+def event_host(events: list[dict]) -> str | None:
+    """The host of the last kept event that names a valid one."""
+    for ev in reversed(events):
+        if isinstance(ev, dict) and ev.get("state") in EVENT_STATES:
+            h = ev.get("host")
+            if isinstance(h, str) and ID_RE.match(h):
+                return h
+    return None
+
+
 def new_plan(project: str, now: datetime) -> dict:
     if not isinstance(project, str) or project.strip() == "":
         raise ValidationError("empty_name", "project name is required")
@@ -362,6 +382,7 @@ def reduce_snapshot(
     root: str,
     feedback: list | None = None,
     studio: dict | None = None,
+    hosts: list[dict] | None = None,
 ) -> dict:
     has_plan = plan is not None
     plan = plan or {}
@@ -386,6 +407,10 @@ def reduce_snapshot(
         events = events_by_id.get(aid, [])
         derived = derive_agent(events)
 
+        ev_host = event_host(events)
+        plan_host = row.get("host") if row is not None else None
+        if not (isinstance(plan_host, str) and ID_RE.match(plan_host)):
+            plan_host = None
         if row is not None:
             name = row.get("name", aid)
             role = row.get("role", "")
@@ -432,6 +457,8 @@ def reduce_snapshot(
             "loc": loc_by_id.get(aid, 0),
             "tokens": tok,
             "lastSeen": last_seen(derived["lastT"], sample),
+            "host": ev_host or plan_host,
+            "moved": bool(ev_host and plan_host and ev_host != plan_host),
         }
         agents.append(agent)
         counts[derived["state"]] = counts.get(derived["state"], 0) + 1
@@ -470,6 +497,7 @@ def reduce_snapshot(
         "gallery": (gallery or [])[:100],
         "artifacts": (artifacts or [])[:100],
         "tokenSummary": token_summary(agents),
+        "hosts": host_rows(hosts or [], agents),
         "hasPlan": has_plan,
         "root": root,
         "feedback": [] if feedback is None else feedback,
@@ -533,6 +561,147 @@ def lanes(snapshot: dict) -> list[dict]:
     return rows
 
 
+def _later(a: str | None, b: str | None) -> str | None:
+    best = None
+    for x in (a, b):
+        if not isinstance(x, str) or not x:
+            continue
+        try:
+            dt = parse_time(x)
+        except ValueError:
+            continue
+        if best is None or dt > best[0]:
+            best = (dt, x)
+    return best[1] if best else None
+
+
+def host_rows(records: list[dict], agents: list[dict]) -> list[dict]:
+    """Snapshot `hosts`: each record plus `agents` (ids placed there) and
+    `lastSeen` (the later of the record's `t` and its agents' lastSeen).
+    `quiet` is not stored here: it depends on the clock, so topology() derives
+    it from serverTime and the hash only moves when the data does."""
+    by_host: dict[str, list[dict]] = {}
+    for a in agents:
+        if a.get("host"):
+            by_host.setdefault(a["host"], []).append(a)
+    rows = []
+    for rec in sorted((r for r in records if isinstance(r, dict) and r.get("id")), key=lambda r: r["id"]):
+        placed = by_host.get(rec["id"], [])
+        seen = rec.get("t")
+        for a in placed:
+            seen = _later(seen, a.get("lastSeen"))
+        rows.append({**rec, "agents": [a["id"] for a in placed], "lastSeen": seen})
+    return rows
+
+
+def _host_quiet(node: dict, now: datetime | None) -> bool:
+    if now is None or node.get("kind") == "cloud" or not node.get("lastSeen"):
+        return False
+    try:
+        return now - parse_time(node["lastSeen"]) > QUIET_AFTER
+    except ValueError:
+        return False
+
+
+def topology(snapshot: dict) -> list[dict]:
+    """The host tree. Pure. Roots: hosts with no parent, an unrecorded parent
+    (`orphan`), or the smallest id of a parent cycle (`cycle`). Hosts named by
+    agents but never registered appear with `registered: false`. Agents with
+    no host go in a last root, `unplaced`. Children and roots are sorted by id."""
+    try:
+        now = parse_time(snapshot.get("serverTime") or "")
+    except ValueError:
+        now = None
+    agents = [a for a in snapshot.get("agents") or [] if isinstance(a, dict)]
+    records = {h["id"]: h for h in snapshot.get("hosts") or [] if isinstance(h, dict) and h.get("id")}
+
+    on_host: dict[str, list[dict]] = {}
+    unplaced = []
+    for a in agents:
+        chip = {"id": a.get("id"), "state": a.get("state"), "pct": a.get("pct")}
+        if a.get("host"):
+            on_host.setdefault(a["host"], []).append((chip, a.get("lastSeen")))
+        else:
+            unplaced.append(chip)
+
+    nodes: dict[str, dict] = {}
+    parent: dict[str, str | None] = {}
+    for hid in sorted(set(records) | set(on_host)):
+        rec = records.get(hid)
+        seen = rec.get("lastSeen") if rec else None
+        for _, s in on_host.get(hid, []):
+            seen = _later(seen, s)
+        node = {
+            "host": hid,
+            "label": (rec or {}).get("label") or "",
+            "kind": (rec or {}).get("kind") or "unknown",
+            "arch": (rec or {}).get("arch") or "unknown",
+            "os": (rec or {}).get("os") or "other",
+            "remote": bool((rec or {}).get("remote")),
+            "registered": rec is not None,
+            "lastSeen": seen,
+            "agents": [chip for chip, _ in on_host.get(hid, [])],
+            "children": [],
+        }
+        node["quiet"] = node["registered"] and _host_quiet(node, now)
+        nodes[hid] = node
+        p = (rec or {}).get("parent")
+        parent[hid] = p if isinstance(p, str) and p else None
+
+    # Orphans: a parent that is not a known node.
+    for hid, p in parent.items():
+        if p is not None and p not in nodes:
+            nodes[hid]["orphan"] = True
+            parent[hid] = None
+
+    # Cycles: walk each chain once (white/grey/black); break each cycle at its smallest id.
+    state: dict[str, int] = {}
+    for start in sorted(nodes):
+        path: list[str] = []
+        cur: str | None = start
+        while cur is not None and state.get(cur, 0) == 0:
+            state[cur] = 1
+            path.append(cur)
+            cur = parent[cur]
+        if cur is not None and state.get(cur) == 1:
+            cycle = path[path.index(cur):]
+            root = min(cycle)
+            parent[root] = None
+            nodes[root]["cycle"] = True
+        for hid in path:
+            state[hid] = 2
+
+    roots = []
+    for hid in sorted(nodes):
+        p = parent[hid]
+        (nodes[p]["children"] if p is not None else roots).append(nodes[hid])
+    if unplaced:
+        roots.append({"host": "unplaced", "label": "", "kind": "unknown", "arch": "unknown", "os": "other",
+                      "remote": False, "registered": False, "lastSeen": None, "quiet": False,
+                      "unplaced": True, "agents": unplaced, "children": []})
+    return roots
+
+
+def tree_lines(roots: list[dict]) -> list[str]:
+    """Text form of topology(): two spaces per level. Iterative, so a deep
+    chain cannot hit the recursion limit."""
+    lines: list[str] = []
+    stack = [(node, 0) for node in reversed(roots)]
+    while stack:
+        node, depth = stack.pop()
+        flags = [f for f in ("remote", "quiet", "orphan", "cycle") if node.get(f)]
+        if not node.get("registered") and not node.get("unplaced"):
+            flags.append("unregistered")
+        head = node["host"] if node.get("unplaced") else f"{node['host']} {node['kind']} {node['arch']} {node['os']}"
+        chips = ", ".join(
+            f"{a['id']}({a.get('state')}{'' if a.get('pct') is None else ' ' + str(a['pct']) + '%'})"
+            for a in node.get("agents") or []
+        )
+        lines.append("  " * depth + " ".join([head, *flags]) + (f"  {chips}" if chips else ""))
+        stack.extend((child, depth + 1) for child in reversed(node.get("children") or []))
+    return lines
+
+
 def canonical_hash(snapshot: dict) -> str:
     d = {k: v for k, v in snapshot.items() if k not in ("serverTime", "hash", "root")}
     data = json.dumps(d, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -573,10 +742,15 @@ def normalize_tasks(raw: object) -> list[dict]:
     seen: set[str] = set()
     out = []
     for item in items:
+        extra: dict = {}
         if isinstance(item, dict):
             tid = item.get("id")
             title = item.get("title", "")
             model_name = item.get("model", "")
+            if item.get("host") is not None:
+                extra["host"] = validate_id(item.get("host"), field="host")
+            if item.get("target") is not None:
+                extra["target"] = validate_target(item.get("target"))
         elif isinstance(item, (list, tuple)):
             tid = item[0] if len(item) > 0 else None
             title = item[1] if len(item) > 1 else ""
@@ -588,7 +762,7 @@ def normalize_tasks(raw: object) -> list[dict]:
         if tid in seen:
             raise ValidationError("duplicate_id", f"duplicate task id {tid}")
         seen.add(tid)
-        out.append({"id": tid, "title": title or "", "model": model_name or ""})
+        out.append({"id": tid, "title": title or "", "model": model_name or "", **extra})
     return out
 
 

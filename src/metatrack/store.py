@@ -218,6 +218,44 @@ class Store:
         with self._locked():
             self._atomic_write(target, data)
 
+    # -- hosts (Wave F) -------------------------------------------------------
+
+    def write_host(self, record: dict) -> None:
+        host_id = validate_id(record.get("id"), field="host")
+        target = self._tracker_dir() / "hosts" / f"{host_id}.json"
+        data = json.dumps(record, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        with self._locked():
+            self._atomic_write(target, data)
+
+    def read_hosts(self) -> list[dict]:
+        """Records whose `id` matches their file name, sorted by id."""
+        hosts_dir = self._root / ".tracker" / "hosts"
+        if not hosts_dir.exists():
+            return []
+        out = []
+        for p in sorted(hosts_dir.iterdir()):
+            if not (p.is_file() and p.suffix == ".json"):
+                continue
+            try:
+                obj = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            if isinstance(obj, dict) and obj.get("id") == p.stem:
+                out.append(obj)
+        return out
+
+    def delete_host(self, host_id: str) -> bool:
+        host_id = validate_id(host_id, field="host")
+        target = self._root / ".tracker" / "hosts" / f"{host_id}.json"
+        with self._locked():
+            try:
+                target.unlink()
+            except FileNotFoundError:
+                return False
+            except OSError as e:
+                raise StorageError("io_error", str(e)) from e
+        return True
+
     def read_presets(self) -> list[dict]:
         path = self._root / ".tracker" / "sound-presets.json"
         if not path.exists():

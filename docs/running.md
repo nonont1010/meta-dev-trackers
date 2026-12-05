@@ -56,6 +56,11 @@ Global options may appear before or after the command: `--root DIR`, `--json`.
 | `scrape [ID] [--force]` | Read token counts from each linked agent's transcript into its token sample. Agents with a manual sample are skipped unless `--force`. |
 | `sessions [--here]` | Recent Antigravity and Claude Code sessions, newest first. `--here` keeps sessions started in this project. |
 | `link ID --harness antigravity\|claude --session SESSION` | Point an agent at a session, replacing any older `transcript` or `conversationId`. |
+| `host` | This machine's architecture, OS, and VM or container status. Writes nothing. |
+| `host register [--as ID] [--parent ID] [--label TEXT]` | Detect this machine and save it as a host. The id is `--as`, else `TRACKER_HOST`, else the short hostname when that is a valid id. |
+| `host add ID --kind cloud\|metal\|vm\|container [--parent ID] [--label TEXT]` | Add a host by hand, such as a cloud account to group VMs under. |
+| `host rm ID` | Remove a host. Its children show as orphans. |
+| `hosts [--tree]` | Registered hosts, or the tree of hosts with the agents running on each. |
 | `serve [--host HOST] [--port PORT] [--scrape-every SECONDS]` | Web UI. Default `127.0.0.1:4780`. `--scrape-every` (at least 5) runs `scrape` in the background. |
 | `tui` | Curses UI. |
 | `gui` | Tk window. |
@@ -71,6 +76,8 @@ Help is `meta-track --help`. Putting `--help` after `serve` is parsed as a serve
 | `PYTHON` | Interpreter used by `bin/meta-track`. Default `python3`. |
 | `TRACKER_ROOT` | Project directory when `--root` is omitted. |
 | `TRACKER_NOW` | Clock override, `YYYY-MM-DDTHH:MM:SS.mmmZ`. Tests set this so hashes match. |
+| `TRACKER_HOST` | Host id that `event` and `set` stamp on events. Default: the short hostname, when it is a valid id. |
+| `TRACKER_PARENT_HOST` | Parent host for `host register` inside a container or VM. |
 | `TRACKER_AGY_HOME` | Antigravity home for `scrape` and `sessions`. Default `~/.gemini/antigravity-cli`. |
 | `TRACKER_CLAUDE_HOMES` | Colon-separated Claude Code homes. Default `~/.claude` plus every `~/.claude-*` that has a `projects/` folder. |
 

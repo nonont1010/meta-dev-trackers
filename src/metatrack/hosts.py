@@ -38,6 +38,58 @@ _ARCH_ALIASES = {
     "wasm32": "wasm32",
 }
 
+VIRTS = ("kvm", "qemu", "vmware", "virtualbox", "hyperv", "xen", "parallels", "apple",
+         "unknown-hypervisor")
+VIAS = ("local", "shared-fs", "ssh-tunnel")
+_TEXT_FIELDS = ("label", "archRaw", "osName", "kernel", "cpuModel")
+_INT_FIELDS = ("cpus", "memMiB")
+_ENUMS = {"kind": KINDS, "arch": ARCHES, "os": OSES}
+_NULLABLE_ENUMS = {"virt": VIRTS, "container": CONTAINERS}
+
+
+def validate_host_record(raw: object) -> dict:
+    """Keep only known fields, each checked. Unknown keys are dropped. `remote`,
+    `via`, and `t` are not taken from the input: the caller sets them."""
+    if not isinstance(raw, Mapping):
+        raise ValidationError("bad_host", "host must be an object")
+    hid = raw.get("id")
+    if not isinstance(hid, str) or not ID_RE.match(hid):
+        raise ValidationError("bad_id", f"bad host id: {hid!r}")
+    out: dict = {"id": hid}
+    parent = raw.get("parent")
+    if parent is not None:
+        if not isinstance(parent, str) or not ID_RE.match(parent):
+            raise ValidationError("bad_host", "parent must be a host id or null")
+        if parent == hid:
+            raise ValidationError("bad_host", "a host cannot be its own parent")
+    out["parent"] = parent
+    for key, allowed in _ENUMS.items():
+        val = raw.get(key, "unknown" if key != "os" else "other")
+        if val not in allowed:
+            raise ValidationError("bad_host", f"{key} must be one of {', '.join(allowed)}")
+        out[key] = val
+    for key, allowed in _NULLABLE_ENUMS.items():
+        val = raw.get(key)
+        if val is not None and val not in allowed:
+            raise ValidationError("bad_host", f"{key} must be null or one of {', '.join(allowed)}")
+        out[key] = val
+    emulated = raw.get("emulated")
+    if emulated is not None and not isinstance(emulated, bool):
+        raise ValidationError("bad_host", "emulated must be true, false, or null")
+    out["emulated"] = emulated
+    for key in _INT_FIELDS:
+        val = raw.get(key)
+        if val is not None and (isinstance(val, bool) or not isinstance(val, int) or not 0 <= val < 2**40):
+            raise ValidationError("bad_host", f"{key} must be a non-negative integer or null")
+        out[key] = val
+    for key in _TEXT_FIELDS:
+        val = raw.get(key)
+        if val is not None and not isinstance(val, str):
+            raise ValidationError("bad_host", f"{key} must be text or null")
+        out[key] = _clean(val) or ("" if key in ("label", "archRaw") else None)
+    return out
+
+
 READ_ALLOW = frozenset({
     "/etc/os-release",
     "/usr/lib/os-release",

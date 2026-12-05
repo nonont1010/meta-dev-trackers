@@ -8,7 +8,7 @@ import sys
 import threading
 from pathlib import Path
 
-from metatrack import commands
+from metatrack import commands, model
 from metatrack.clock import system_now
 from metatrack.errors import (
     CorruptPlan,
@@ -46,6 +46,7 @@ _SUBCOMMAND_WORDS = frozenset(
         "scrape",
         "sessions",
         "host",
+        "hosts",
         "link",
         "--init",
         "--check",
@@ -96,6 +97,10 @@ Commands:
   sessions [--here]        recent Antigravity and Claude Code sessions
   link ID --harness antigravity|claude --session SESSION
   host                     this machine: arch, OS, VM or container (writes nothing)
+  host register [--as ID] [--parent ID] [--label TEXT]
+  host add ID --kind cloud|metal|vm|container [--parent ID] [--label TEXT]
+  host rm ID
+  hosts [--tree]           registered hosts, or the host tree with agents
   serve [--host HOST] [--port PORT] [--scrape-every SECONDS]
   tui, gui
 
@@ -315,14 +320,16 @@ def _dispatch(store: Store, use_json: bool, rest: list[str]) -> int:
 
         elif cmd == "event":
             agent, state, pct, msg = _parse_event_tail(args)
-            result = commands.record_event(store, agent, state, pct, msg, now=now)
+            result = commands.record_event(store, agent, state, pct, msg, now=now,
+                                           host=commands.local_host_id())
 
         elif cmd == "set":
             if len(args) < 2:
                 raise ValidationError("bad_state", "set requires ID and state")
             task_id, state = args[0], args[1]
             note = " ".join(args[2:])
-            result = commands.set_task(store, task_id, state, note, now=now)
+            result = commands.set_task(store, task_id, state, note, now=now,
+                                       host=commands.local_host_id())
 
         elif cmd == "check":
             if len(args) < 2:
@@ -432,9 +439,54 @@ def _dispatch(store: Store, use_json: bool, rest: list[str]) -> int:
             _emit_result(result, use_json=use_json)
             return 0
 
+        elif cmd == "host" and args:
+            action, rest = args[0], args[1:]
+            if action == "register":
+                as_id = _take_opt(rest, "--as")
+                parent = _take_opt(rest, "--parent")
+                label = _take_opt(rest, "--label")
+                result = commands.register_local_host(store, as_id=as_id, parent=parent, label=label, now=now)
+                line = f"{result['host']['id']} registered {result['host']['kind']} {result['host']['arch']}"
+            elif action == "add":
+                kind = _take_opt(rest, "--kind")
+                parent = _take_opt(rest, "--parent")
+                label = _take_opt(rest, "--label") or ""
+                if len(rest) != 1 or not kind:
+                    raise ValidationError("bad_host", "host add requires ID and --kind")
+                result = commands.add_host(store, rest[0], kind, parent=parent, label=label, now=now)
+                line = f"{rest[0]} added {kind}"
+            elif action == "rm":
+                if len(rest) != 1:
+                    raise ValidationError("bad_host", "host rm requires ID")
+                result = commands.remove_host(store, rest[0], now=now)
+                line = f"{rest[0]} removed"
+            else:
+                raise ValidationError("bad_command", f"unknown host command {action!r}")
+            if use_json:
+                _emit_result(result, use_json=True)
+            else:
+                print(line)
+            return 0
+
+        elif cmd == "hosts":
+            tree = _pop_flag(args, "--tree")
+            snap = commands.snapshot(store, now=now)
+            if tree:
+                roots = model.topology(snap)
+                if use_json:
+                    _emit_result({"topology": roots}, use_json=True)
+                else:
+                    for line in model.tree_lines(roots):
+                        print(line)
+            elif use_json:
+                _emit_result({"hosts": snap["hosts"]}, use_json=True)
+            else:
+                for h in snap["hosts"]:
+                    print(f"{h['id']} {h.get('kind')} {h.get('arch')} {h.get('os')} "
+                          f"parent={h.get('parent') or '-'} agents={','.join(h['agents']) or '-'}")
+            return 0
+
         elif cmd == "host":
-            if args:
-                raise ValidationError("bad_command", f"unknown host command {args[0]!r}")
             result = commands.host_facts()
             if use_json:
                 _emit_result(result, use_json=True)

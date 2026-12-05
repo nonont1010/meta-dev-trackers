@@ -43,11 +43,16 @@ PYTHON = os.environ.get("PYTHON", sys.executable)
 # --- small CLI/web helpers -------------------------------------------------
 
 
+# The CLI stamps this machine's id on events (Wave F); HTTP takes it in the body.
+HOST = "parity-host"
+
+
 def _cli_env():
     return {
         **os.environ,
         "PYTHONPATH": os.pathsep.join(["src", os.environ.get("PYTHONPATH", "")]),
         "TRACKER_NOW": FIXED_NOW,
+        "TRACKER_HOST": HOST,
     }
 
 
@@ -107,7 +112,7 @@ def test_tc_h10_cli_event_hash_equals_http_state_hash(tmp_path, monkeypatch):
 
     store, port = _start_server(http_root)
     status, http_result = _post_json(
-        port, "/api/event", {"agent": "api", "state": "start", "pct": 10, "msg": "hello world"}
+        port, "/api/event", {"agent": "api", "state": "start", "pct": 10, "msg": "hello world", "host": HOST}
     )
     assert status == 200
     assert http_result["snapshotHash"] == cli_result["snapshotHash"]
@@ -175,7 +180,7 @@ def _cli_event(root: Path) -> dict:
 
 
 def _http_event(port: int) -> dict:
-    status, body = _post_json(port, "/api/event", {"agent": "api", "state": "start", "pct": 10, "msg": "hello world"})
+    status, body = _post_json(port, "/api/event", {"agent": "api", "state": "start", "pct": 10, "msg": "hello world", "host": HOST})
     assert status == 200
     return body
 
@@ -190,7 +195,7 @@ def _cli_set(root: Path) -> dict:
 def _http_set(port: int) -> dict:
     status, body = _post_json(port, "/api/import-tasks", [{"id": "t1", "title": "Task One"}])
     assert status == 200
-    status, body = _post_json(port, "/api/set", {"id": "t1", "state": "running", "note": "go"})
+    status, body = _post_json(port, "/api/set", {"id": "t1", "state": "running", "note": "go", "host": HOST})
     assert status == 200
     return body
 

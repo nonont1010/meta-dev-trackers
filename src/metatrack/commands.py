@@ -44,8 +44,11 @@ def init_project(store: Store, name: str, *, force: bool, now: datetime) -> dict
     }
 
 
-def record_event(store: Store, agent_id: str, state: str, pct: int | None, msg: str, *, now: datetime) -> dict:
+def record_event(store: Store, agent_id: str, state: str, pct: int | None, msg: str, *, now: datetime,
+                 host: str | None = None) -> dict:
     model.validate_id(agent_id, field="agent")
+    if host is not None:
+        model.validate_id(host, field="host")
     if state not in model.EVENT_STATES:
         raise ValidationError("bad_state", f"unknown event state {state!r}")
 
@@ -64,12 +67,15 @@ def record_event(store: Store, agent_id: str, state: str, pct: int | None, msg: 
         truncated = True
 
     event = {"t": model.timestr(now), "agent": agent_id, "state": state, "pct": stored_pct, "msg": msg}
+    if host is not None:
+        event["host"] = host
     store.append_event(event)
     snap = snapshot(store, now=now)
     return {"event": event, "truncated": truncated, "snapshotHash": snap["hash"]}
 
 
-def set_task(store: Store, task_id: str, state: str, note: str, *, now: datetime) -> dict:
+def set_task(store: Store, task_id: str, state: str, note: str, *, now: datetime,
+             host: str | None = None) -> dict:
     plan = store.load_plan()
     if plan is None:
         raise NotFound("no_plan", "no plan exists")
@@ -86,11 +92,11 @@ def set_task(store: Store, task_id: str, state: str, note: str, *, now: datetime
         snap = snapshot(store, now=now)
         return {"event": None, "snapshotHash": snap["hash"]}
     if state == "running":
-        result = record_event(store, task_id, "start", 0, note or "", now=now)
+        result = record_event(store, task_id, "start", 0, note or "", now=now, host=host)
     elif state == "done":
-        result = record_event(store, task_id, "done", 100, note or "", now=now)
+        result = record_event(store, task_id, "done", 100, note or "", now=now, host=host)
     elif state == "failed":
-        result = record_event(store, task_id, "failed", None, note or "", now=now)
+        result = record_event(store, task_id, "failed", None, note or "", now=now, host=host)
     else:
         raise ValidationError("bad_state", f"unknown set state {state!r}")
 
@@ -186,6 +192,9 @@ def import_tasks(store: Store, raw: object, *, now: datetime) -> dict:
             "owns": [],
             "desc": "",
         }
+        for key in ("host", "target"):
+            if t.get(key):
+                agent[key] = t[key]
         plan["agents"].append(agent)
         existing_ids.add(t["id"])
         added += 1
@@ -330,6 +339,7 @@ def snapshot(store: Store, *, now: datetime) -> dict:
         loc_by_id=loc_by_id,
         root=str(store.root),
         feedback=feedback.snapshot_feedback(store),
+        hosts=store.read_hosts(),
     )
     snap["studio"] = {"mix": studio.mix_from_snapshot(snap), "presetCount": studio.preset_count(store)}
     snap["hash"] = ""
@@ -429,3 +439,66 @@ def host_facts(environ: Mapping[str, str] | None = None) -> dict:
 
     probe = LocalProbe(os.environ if environ is None else environ)
     return {"id": default_host_id(probe), "host": detect_host(probe)}
+
+
+def local_host_id(environ: Mapping[str, str] | None = None) -> str | None:
+    """The id this machine stamps on events: TRACKER_HOST or a valid short hostname."""
+    from metatrack.hosts import LocalProbe, default_host_id
+
+    return default_host_id(LocalProbe(os.environ if environ is None else environ))
+
+
+def register_host(store: Store, host: dict, *, remote: bool, via: str, now: datetime) -> dict:
+    """Validate and write one host record (last write wins). `label` and
+    `parent` carry over from the existing record when the new one omits them."""
+    from metatrack import hosts as hosts_mod
+
+    if via not in hosts_mod.VIAS:
+        raise ValidationError("bad_host", f"via must be one of {', '.join(hosts_mod.VIAS)}")
+    record = hosts_mod.validate_host_record(host)
+    old = next((h for h in store.read_hosts() if h["id"] == record["id"]), None)
+    if old:
+        if not (isinstance(host, Mapping) and host.get("label")):
+            record["label"] = old.get("label") or ""
+        if not (isinstance(host, Mapping) and "parent" in host):
+            record["parent"] = old.get("parent")
+    record.update({"remote": bool(remote), "via": via, "t": model.timestr(now)})
+    store.write_host(record)
+    return {"host": record, "snapshotHash": snapshot(store, now=now)["hash"]}
+
+
+def add_host(store: Store, host_id: str, kind: str, *, parent: str | None, label: str, now: datetime) -> dict:
+    """A hand-made node such as a `cloud` group. An existing record keeps its
+    detected facts; only kind, parent, and label change."""
+    if kind not in ("cloud", "metal", "vm", "container"):
+        raise ValidationError("bad_host", "kind must be cloud, metal, vm, or container")
+    old = next((h for h in store.read_hosts() if h.get("id") == host_id), None)
+    base = dict(old) if old else {"id": host_id}
+    base.update({"id": host_id, "kind": kind, "parent": parent, "label": label or ""})
+    return register_host(store, base, remote=bool(old and old.get("remote")),
+                         via=(old or {}).get("via") or "local", now=now)
+
+
+def remove_host(store: Store, host_id: str, *, now: datetime) -> dict:
+    """Delete one record. Its children keep their parent and show as orphans."""
+    if not store.delete_host(host_id):
+        raise NotFound("unknown_host", f"unknown host {host_id!r}")
+    return {"removed": host_id, "snapshotHash": snapshot(store, now=now)["hash"]}
+
+
+def register_local_host(store: Store, *, as_id: str | None, parent: str | None, label: str | None,
+                        now: datetime, environ: Mapping[str, str] | None = None, probe=None) -> dict:
+    """Detect this machine and register it. A container or VM with a parent
+    (from --parent or TRACKER_PARENT_HOST) writes through a shared mount."""
+    from metatrack.hosts import LocalProbe, detect_host, resolve_host_id
+
+    env = os.environ if environ is None else environ
+    probe = probe or LocalProbe(env)
+    host = {"id": resolve_host_id(probe, as_id), **detect_host(probe)}
+    parent = parent or probe.env("TRACKER_PARENT_HOST") or None
+    if parent is not None:
+        host["parent"] = parent
+    if label:
+        host["label"] = label
+    via = "shared-fs" if parent and host["kind"] in ("container", "vm", "wsl") else "local"
+    return register_host(store, host, remote=False, via=via, now=now)

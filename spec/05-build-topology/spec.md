@@ -63,13 +63,15 @@ Fields the tracker **never** collects: IP or MAC addresses, DMI serials or UUIDs
 
 ### Snapshot
 
-The snapshot gains `hosts`: every host record plus `lastSeen`, `agents` (ids), and `quiet` (as in Wave E: more than 15 minutes since `lastSeen`). `agents[]` gains `host` and `moved`. Both are part of the hash.
+The snapshot gains `hosts`: every host record plus `lastSeen` (the later of the record's `t` and its agents' `lastSeen`) and `agents` (ids). `agents[]` gains `host` and `moved`. Both are part of the hash. `quiet` is **not** in the snapshot, because it depends on the clock and would change the hash with no data change. `topology()` derives it from `serverTime`, and a `cloud` node is never quiet.
 
 `topology(snapshot) -> [node]` is pure, like `lanes`. Each node is `{host, kind, arch, os, remote, quiet, agents:[{id, state, pct}], children:[node]}`. Rules:
 
 - Roots are hosts with no parent, or a parent that is not recorded. The second case is shown with `orphan: true`.
 - A cycle in `parent` is broken at the first repeat. That host becomes a root with `cycle: true`. TC-TOPO03 tests this.
 - Agents with no host go in one root row with id `unplaced`.
+- A host named by an agent's events but never registered is a node with `registered: false` and `kind: "unknown"`.
+- A cycle is broken at its smallest id, so the result does not depend on input order. The walk is iterative and has no recursion limit.
 - Children are sorted by id, so the tree is stable.
 
 ## Detection
@@ -213,7 +215,13 @@ meta-track --url URL <any command>      # client mode; TRACKER_URL also works
    - `arch` is the machine's native arch. Under Rosetta it is `aarch64` with `archRaw` `arm64` and `emulated: true`. On Windows, `IsWow64Process2` (then `PROCESSOR_ARCHITEW6432`) gives the native arch. On Intel Macs the Rosetta sysctl is missing, which means not translated.
    - Containers are checked in this order: `KUBERNETES_SERVICE_HOST`, `/run/.containerenv`, `/.dockerenv`, then `/proc/1/cgroup` (`kubepods`, `libpod`, `docker`, `lxc`). With cgroup v2 (`0::/`) and no marker file, a container is not detected.
    - `resolve_host_id(probe, as_id)` order: `--as`, then `TRACKER_HOST`, then the short hostname (the part before the first `.`). An invalid value at any step is `bad_id`.
-2. Host store, commands, agent `host` and `moved`, and `topology` (TC-HOST04–06, TC-TOPO01–04).
+2. Host store, commands, agent `host` and `moved`, and `topology` (TC-HOST04–06, TC-TOPO01–04). Built, together with the CLI `host register|add|rm` and `hosts [--tree]`. Decisions made while building:
+   - The host commands live in `commands.py`, the same as every other command. `hosts.validate_host_record` checks the fields. `virt` is limited to `kvm, qemu, vmware, virtualbox, hyperv, xen, parallels, apple, unknown-hypervisor`. A body's `remote`, `via`, and `t` are always replaced by the server's values.
+   - `register_host` keeps the old `label` when the new record has none, and the old `parent` when the new record has no `parent` key. `add_host` on an existing record keeps its detected facts and changes only `kind`, `parent`, and `label`.
+   - `register_local_host` sets `via: "shared-fs"` when a parent is given (`--parent` or `TRACKER_PARENT_HOST`) and the detected kind is `container`, `vm`, or `wsl`. Otherwise it sets `local`.
+   - `event` and `set` stamp `host` from the CLI. `POST /api/event` and `POST /api/set` take an optional `host` in the body, so CLI and HTTP still give equal hashes. Step 3's `X-Tracker-Host` header fills it for client mode.
+   - Imported tasks keep `host` (an id) and `target` (`^[a-z0-9]{1,16}-[a-z0-9_]{1,16}$`, error `bad_target`).
+   - Files in `.tracker/hosts/` whose `id` does not match the file name are ignored.
 3. Client mode and `/api/host` (TC-REM01–03, TC-P06).
 4. `host scan` (TC-SCAN01–02).
 5. Remote `scrape` (TC-REM04). This needs Wave E step 2.

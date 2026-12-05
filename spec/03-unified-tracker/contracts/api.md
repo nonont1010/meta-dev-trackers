@@ -197,8 +197,8 @@ Implemented by `metatrack.web.serve(store, host, port, *, poll_interval: float =
 | `GET /api/stream` | | SSE: `retry: 2000`, then `event: state` with the snapshot on connect and again whenever `hash` changes (`poll_interval` seconds). `: ping` every 15 s when no state was sent in that window. |
 | `GET /api/agent/<id>` | | `agent_events` |
 | `POST /api/init` | `{name, force?}` | `init_project` |
-| `POST /api/event` | `{agent, state, pct?, msg?}` | `record_event` |
-| `POST /api/set` | `{id, state, note?}` | `set_task` |
+| `POST /api/event` | `{agent, state, pct?, msg?, host?}` | `record_event` |
+| `POST /api/set` | `{id, state, note?, host?}` | `set_task` |
 | `POST /api/check` | `{name, status, detail?}` | `record_check` |
 | `POST /api/phase` | `{id, status}` | `set_phase` |
 | `POST /api/tokens` | `{agent, input, cacheRead, output, contextUsed?, model?}` | `record_tokens` |

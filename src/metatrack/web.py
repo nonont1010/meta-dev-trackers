@@ -68,12 +68,13 @@ def _post_init(store: Store, body: object, now):
 
 def _post_event(store: Store, body: object, now):
     b = _as_dict(body)
-    return commands.record_event(store, b.get("agent"), b.get("state"), b.get("pct"), b.get("msg"), now=now)
+    return commands.record_event(store, b.get("agent"), b.get("state"), b.get("pct"), b.get("msg"), now=now,
+                                 host=b.get("host"))
 
 
 def _post_set(store: Store, body: object, now):
     b = _as_dict(body)
-    return commands.set_task(store, b.get("id"), b.get("state"), b.get("note"), now=now)
+    return commands.set_task(store, b.get("id"), b.get("state"), b.get("note"), now=now, host=b.get("host"))
 
 
 def _post_check(store: Store, body: object, now):
