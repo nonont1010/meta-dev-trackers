@@ -88,6 +88,7 @@ Help is `meta-track --help`. Putting `--help` after `serve` is parsed as a serve
 | `TRACKER_PARENT_HOST` | Parent host for `host register` inside a container or VM. |
 | `TRACKER_AGY_HOME` | Antigravity home for `scrape` and `sessions`. Default `~/.gemini/antigravity-cli`. |
 | `TRACKER_CLAUDE_HOMES` | Colon-separated Claude Code homes. Default `~/.claude` plus every `~/.claude-*` that has a `projects/` folder. |
+| `TRACKER_CACHE_TTL` | `5m` prices cache writes at 1.25 × input; `1h` or unset uses 2.0. |
 
 ## Exit codes
 

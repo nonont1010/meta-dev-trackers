@@ -368,7 +368,8 @@ function render(snap) {
     "input " + (totals.input || 0) +
       "  cacheRead " + (totals.cacheRead || 0) +
       "  output " + (totals.output || 0) +
-      "  cost $" + (totals.estCostUsd || 0)
+      "  cost $" + (totals.estCostUsd || 0) +
+      (totals.priceUnverifiedCount ? "  (unverified price: " + totals.priceUnverifiedCount + ")" : "")
   );
 
   var galleryEl = document.getElementById("gallery");

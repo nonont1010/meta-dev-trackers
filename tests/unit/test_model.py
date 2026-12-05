@@ -164,11 +164,11 @@ def test_normalize_tasks_bad_id_raises():
 
 
 def test_resolve_tier_actual_wins():
-    assert model.resolve_tier("claude-opus-4", "sonnet") == "opus"
+    assert model.resolve_tier("claude-opus-4-7", "sonnet") == "opus-4-7"
 
 
 def test_resolve_tier_falls_back():
-    assert model.resolve_tier("some-unknown-model", "sonnet") == "sonnet"
+    assert model.resolve_tier("some-unknown-model", "sonnet") == "sonnet-5-5"
 
 
 def test_resolve_tier_default_flash():

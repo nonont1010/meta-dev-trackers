@@ -340,6 +340,7 @@ def snapshot(store: Store, *, now: datetime) -> dict:
         root=str(store.root),
         feedback=feedback.snapshot_feedback(store),
         hosts=store.read_hosts(),
+        cache_write_mult=model.cache_write_multiplier(os.environ.get("TRACKER_CACHE_TTL")),
     )
     snap["studio"] = {
         "mix": studio.mix_from_snapshot(snap),
