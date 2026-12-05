@@ -94,7 +94,7 @@ Commands:
   scrape [ID] [--force]    transcript token counts (TRACKER_AGY_HOME, TRACKER_CLAUDE_HOMES)
   sessions [--here]        recent Antigravity and Claude Code sessions
   link ID --harness antigravity|claude --session SESSION
-  serve [--host HOST] [--port PORT]
+  serve [--host HOST] [--port PORT] [--scrape-every SECONDS]
   tui, gui
 
 Gantt-style aliases: --init, --check, --phase, --tokens.
@@ -485,12 +485,25 @@ def _dispatch(store: Store, use_json: bool, rest: list[str]) -> int:
             return 0
 
         elif cmd == "serve":
+            every_raw = _take_opt(args, "--scrape-every")
             host, port = parse_serve_bind(args)
+            from metatrack.web import SCRAPE_EVERY_MIN, start_scraper
             from metatrack.web import serve as web_serve
+
+            every = None
+            if every_raw is not None:
+                try:
+                    every = int(every_raw)
+                except ValueError:
+                    every = -1
+                if every < SCRAPE_EVERY_MIN:
+                    raise ValidationError("bad_number", f"--scrape-every must be an integer >= {SCRAPE_EVERY_MIN}")
 
             # web.serve starts a daemon thread and returns so tests can use the port.
             # The CLI has to stay up or that thread dies with the process.
             bound = web_serve(store, host, port)
+            if every is not None:
+                start_scraper(store, every)
             print(f"http://{host}:{bound}/", flush=True)
             try:
                 threading.Event().wait()

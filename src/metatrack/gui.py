@@ -5,12 +5,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from metatrack.bindings import BINDINGS
+from metatrack.model import seen_label
 
 if TYPE_CHECKING:
     from metatrack.store import Store
 
 
-def layout(snapshot: dict) -> dict:
+def layout(snapshot: dict, now=None) -> dict:
     title = snapshot.get("project") or "(no plan)"
     mix = (snapshot.get("studio") or {}).get("mix") or {}
     if mix:
@@ -26,6 +27,7 @@ def layout(snapshot: dict) -> dict:
                 "state": agent.get("buildState", agent.get("state", "")),
                 "pct": agent.get("pct"),
                 "label": label,
+                "seen": seen_label(agent, now),
             }
         )
     return {"title": title, "rows": rows, "bindings": BINDINGS}
@@ -72,14 +74,15 @@ def build_window(store: Store):
     btn_frame.pack(fill="x", padx=8, pady=4)
 
     def refresh_view() -> None:
-        snap = commands.snapshot(store, now=system_now())
-        spec = layout(snap)
+        now = system_now()
+        snap = commands.snapshot(store, now=now)
+        spec = layout(snap, now)
         title_var.set(spec["title"])
         agent_list.delete(0, "end")
         for row in spec["rows"]:
             pct = row["pct"]
             pct_s = "" if pct is None else f"{pct}%"
-            line = f"{row['id']}  {row['state']}  {pct_s}  {row['label']}".strip()
+            line = f"{row['id']}  {row['state']}  {pct_s}  {row['seen']}  {row['label']}".strip()
             agent_list.insert("end", line)
 
     def selected_agent_id() -> str | None:
@@ -276,6 +279,50 @@ def build_window(store: Store):
         except Exception as exc:
             messagebox.showerror("App URL", str(exc))
 
+    def on_scrape() -> None:
+        try:
+            res = commands.scrape(store, now=system_now())
+        except Exception as exc:
+            messagebox.showerror("Scrape", str(exc))
+            return
+        refresh_view()
+        lines = [f"written: {', '.join(res['written']) or '-'}",
+                 f"unchanged: {', '.join(res['unchanged']) or '-'}"]
+        lines += [f"skipped {row['id']}: {row['reason']}" for row in res["skipped"]]
+        messagebox.showinfo("Scrape", "\n".join(lines))
+
+    def on_sessions() -> None:
+        aid = selected_agent_id()
+        data = commands.list_sessions(store, here=True)
+        win = tk.Toplevel(root)
+        win.title("Sessions in this project")
+        box = tk.Listbox(win, width=90, height=14, exportselection=False)
+        box.pack(fill="both", expand=True, padx=8, pady=4)
+        rows = data.get("sessions", [])
+        for row in rows:
+            box.insert("end", f"{row['updatedAt']}  {row['harness']}  {row['session']}  {row['title']}")
+        for err in data.get("errors", []):
+            box.insert("end", f"{err['harness']}: {err['code']}")
+
+        def link() -> None:
+            sel = box.curselection()
+            if not aid or not sel or int(sel[0]) >= len(rows):
+                messagebox.showwarning("Link", "Select an agent in the main window and a session here.",
+                                       parent=win)
+                return
+            row = rows[int(sel[0])]
+            try:
+                commands.link_session(store, aid, row["harness"], row["session"], now=system_now())
+            except Exception as exc:
+                messagebox.showerror("Link", str(exc), parent=win)
+                return
+            win.destroy()
+            refresh_view()
+
+        label = f"link to {aid}" if aid else "link (select an agent first)"
+        tk.Button(win, text=label, command=link).pack(side="left", padx=8, pady=4)
+        tk.Button(win, text="close", command=win.destroy).pack(side="right", padx=8, pady=4)
+
     handlers = {
         "help": on_help,
         "refresh": on_refresh,
@@ -291,6 +338,8 @@ def build_window(store: Store):
         "book": on_book,
         "studio": on_studio,
         "feedback": on_feedback,
+        "scrape": on_scrape,
+        "sessions": on_sessions,
     }
 
     for cmd_id, entry in BINDINGS.items():

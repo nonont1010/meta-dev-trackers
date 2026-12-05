@@ -153,9 +153,17 @@
 <section>
   <h2>Agents</h2>
   <table id="agents">
-    <thead><tr><th>id</th><th>name</th><th>state</th><th>pct</th><th>last</th></tr></thead>
+    <thead><tr><th>id</th><th>name</th><th>state</th><th>pct</th><th>seen</th><th>last</th></tr></thead>
     <tbody></tbody>
   </table>
+</section>
+
+<section>
+  <h2>Transcripts</h2>
+  <button type="button" id="scrape">Scrape</button>
+  <button type="button" id="sessions">Sessions</button>
+  <span id="scrapeStatus"></span>
+  <ul id="sessionList"></ul>
 </section>
 
 <section>
@@ -222,6 +230,29 @@ function clear(el) {
   while (el.firstChild) el.removeChild(el.firstChild);
 }
 
+var QUIET_MS = 15 * 60 * 1000;
+var lastAgents = [];
+
+function seenLabel(a) {
+  var t = parseStamp(a.lastSeen);
+  if (t == null) return "";
+  var secs = Math.max(0, Math.floor((Date.now() - t) / 1000));
+  var age = secs < 60 ? secs + "s" : secs < 3600 ? Math.floor(secs / 60) + "m"
+    : secs < 86400 ? Math.floor(secs / 3600) + "h" : Math.floor(secs / 86400) + "d";
+  var quiet = a.state === "running" && secs * 1000 > QUIET_MS;
+  return "seen " + age + (quiet ? " quiet" : "");
+}
+
+function postJson(path, body) {
+  return fetch(path, {method: "POST", headers: {"Content-Type": "application/json"},
+                      body: JSON.stringify(body)})
+    .then(function (r) { return r.json(); });
+}
+
+function errText(body) {
+  return (body && body.error && (body.error.code + ": " + body.error.message)) || "failed";
+}
+
 function render(snap) {
   if (!snap || typeof snap !== "object") return;
 
@@ -269,12 +300,13 @@ function render(snap) {
   if (ringPct) ringPct.textContent = Math.round(pct) + "%";
   if (ringArc) ringArc.setAttribute("stroke-dashoffset", String(188.5 * (1 - Math.max(0, Math.min(100, pct)) / 100)));
 
+  lastAgents = (snap.agents || []).map(function (a) { return a.id; });
   var tbody = document.querySelector("#agents tbody");
   clear(tbody);
   (snap.agents || []).forEach(function (a) {
     var tr = document.createElement("tr");
     tr.className = "state-" + a.state;
-    var cells = [a.id, a.name, a.state, a.pct == null ? "" : a.pct + "%", a.lastMsg || ""];
+    var cells = [a.id, a.name, a.state, a.pct == null ? "" : a.pct + "%", seenLabel(a), a.lastMsg || ""];
     cells.forEach(function (c, i) {
       var td = document.createElement("td");
       td.textContent = c;
@@ -558,6 +590,61 @@ function loadPresets() {
     });
   }).catch(function () {});
 }
+
+document.getElementById("scrape").addEventListener("click", function () {
+  setText("scrapeStatus", "scraping…");
+  postJson("/api/scrape", {}).then(function (body) {
+    if (!body.ok) { setText("scrapeStatus", errText(body)); return; }
+    var skipped = (body.skipped || []).map(function (s) { return s.id + " " + s.reason; });
+    setText("scrapeStatus", (body.written || []).length + " written, " + (body.unchanged || []).length +
+      " unchanged" + (skipped.length ? ", skipped: " + skipped.join(", ") : ""));
+  }).catch(function () { setText("scrapeStatus", "scrape failed"); });
+});
+
+function loadSessions() {
+  fetch("/api/sessions?here=1").then(function (r) { return r.json(); }).then(function (data) {
+    var list = document.getElementById("sessionList");
+    clear(list);
+    (data.errors || []).forEach(function (e) {
+      var li = document.createElement("li");
+      li.textContent = e.harness + ": " + e.code;
+      list.appendChild(li);
+    });
+    (data.sessions || []).forEach(function (row) {
+      var li = document.createElement("li");
+      var label = document.createElement("span");
+      label.textContent = row.updatedAt + "  " + row.harness + "  " + row.session + "  " + (row.title || "") + " ";
+      li.appendChild(label);
+      var pick = document.createElement("select");
+      lastAgents.forEach(function (id) {
+        var opt = document.createElement("option");
+        opt.value = id;
+        opt.textContent = id;
+        pick.appendChild(opt);
+      });
+      li.appendChild(pick);
+      var button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Link";
+      button.disabled = lastAgents.length === 0;
+      button.addEventListener("click", function () {
+        postJson("/api/link", {id: pick.value, harness: row.harness, session: row.session})
+          .then(function (body) {
+            setText("scrapeStatus", body.ok ? pick.value + " linked " + row.harness + " " + row.session : errText(body));
+          }).catch(function () { setText("scrapeStatus", "link failed"); });
+      });
+      li.appendChild(button);
+      list.appendChild(li);
+    });
+    if (!(data.sessions || []).length && !(data.errors || []).length) {
+      var none = document.createElement("li");
+      none.textContent = "no sessions for this project";
+      list.appendChild(none);
+    }
+  }).catch(function () {});
+}
+
+document.getElementById("sessions").addEventListener("click", loadSessions);
 
 loadBook();
 loadPresets();

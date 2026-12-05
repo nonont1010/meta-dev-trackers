@@ -53,7 +53,10 @@ Global options may appear before or after the command: `--root DIR`, `--json`.
 | `feedback [--status open\|ack]` | Newest comments. The default filter is `open`. |
 | `feedback add TEXT [--target SEL]` | Append a comment. |
 | `feedback ack ID` | Append an ack line for that id. |
-| `serve [--host HOST] [--port PORT]` | Web UI. Default `127.0.0.1:4780`. |
+| `scrape [ID] [--force]` | Read token counts from each linked agent's transcript into its token sample. Agents with a manual sample are skipped unless `--force`. |
+| `sessions [--here]` | Recent Antigravity and Claude Code sessions, newest first. `--here` keeps sessions started in this project. |
+| `link ID --harness antigravity\|claude --session SESSION` | Point an agent at a session, replacing any older `transcript` or `conversationId`. |
+| `serve [--host HOST] [--port PORT] [--scrape-every SECONDS]` | Web UI. Default `127.0.0.1:4780`. `--scrape-every` (at least 5) runs `scrape` in the background. |
 | `tui` | Curses UI. |
 | `gui` | Tk window. |
 
@@ -68,6 +71,8 @@ Help is `meta-track --help`. Putting `--help` after `serve` is parsed as a serve
 | `PYTHON` | Interpreter used by `bin/meta-track`. Default `python3`. |
 | `TRACKER_ROOT` | Project directory when `--root` is omitted. |
 | `TRACKER_NOW` | Clock override, `YYYY-MM-DDTHH:MM:SS.mmmZ`. Tests set this so hashes match. |
+| `TRACKER_AGY_HOME` | Antigravity home for `scrape` and `sessions`. Default `~/.gemini/antigravity-cli`. |
+| `TRACKER_CLAUDE_HOMES` | Colon-separated Claude Code homes. Default `~/.claude` plus every `~/.claude-*` that has a `projects/` folder. |
 
 ## Exit codes
 

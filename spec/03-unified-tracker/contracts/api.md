@@ -128,7 +128,7 @@ def agent_events(store: Store, agent_id: str, *, limit: int = 2000) -> dict:
 
 ## Bindings (`metatrack.bindings`)
 
-One table. TUI and GUI both read it. Do not declare a second table. Command ids are `quit`, `help`, `refresh`, `init`, `event`, `set`, `check`, `phase`, `tokens`, `import_tasks`, `manifest`, `app`, `move_next`, `move_prev`. The CLI word `plan` dispatches to command id `manifest`. There is no command id `plan`.
+One table. TUI and GUI both read it. Do not declare a second table. Command ids are `quit`, `help`, `refresh`, `init`, `event`, `set`, `check`, `phase`, `tokens`, `import_tasks`, `manifest`, `app`, `move_next`, `move_prev`. Wave D adds `book` (`B`), `studio` (`S`), and `feedback` (`n`). Wave E adds `scrape` (`T`) and `sessions` (`L`), each a GUI button. The CLI word `plan` dispatches to command id `manifest`. There is no command id `plan`.
 
 ```python
 BINDINGS: dict[str, dict] = {
@@ -205,17 +205,20 @@ Implemented by `metatrack.web.serve(store, host, port, *, poll_interval: float =
 | `POST /api/import-tasks` | a value `normalize_tasks` accepts | `import_tasks` |
 | `POST /api/plan` | `{manifest, out?, phase?}` | command id `manifest`. `manifest` is **text**, not a path. `out` is a relative dir. |
 | `POST /api/app` | `{url, label?}` | `set_app`. `url` `""` clears the link. |
+| `POST /api/scrape` | `{id?, force?}` | `scrape` (Wave E) |
+| `GET /api/sessions?here=1` | | `list_sessions` (Wave E) |
+| `POST /api/link` | `{id, harness, session}` | `link_session` (Wave E) |
 | `GET /files/<rel>` | | bytes, or 404. `rel` goes through `resolve_artifact`. 403 is not used; escape is 404 so existence outside the jail is not confirmed. |
 
 Error JSON: `{"ok": false, "error": {"code": "...", "message": "..."}}`. Status: 400 validation, 404 not found and path escape, 409 transition, 423 lock, 500 corrupt or io. Success JSON is the command result plus `"ok": true`. `GET /api/state` returns the snapshot itself (no `ok` wrapper), matching swarm.
 
 ## TUI
 
-`frame(snapshot: dict, *, selected: int, help_open: bool) -> str` is pure. It includes the project title, every agent id, derived state, pct, and the selected row marker `>`. `help_open` prints every TUI key in `BINDINGS`. `import curses` happens only inside `run_tui`. Importing `metatrack.tui` must not import `curses`. Tests call `frame` and `apply_key(view_state, key) -> view_state`, and assert `"curses" not in sys.modules` after the import.
+`frame(snapshot: dict, *, selected: int, help_open: bool, panel="", now=None, sessions=None, status="") -> str` is pure. With `now`, each agent line ends with `model.seen_label` (`seen 4m`, plus `quiet`). It includes the project title, every agent id, derived state, pct, and the selected row marker `>`. `help_open` prints every TUI key in `BINDINGS`. `import curses` happens only inside `run_tui`. Importing `metatrack.tui` must not import `curses`. Tests call `frame` and `apply_key(view_state, key) -> view_state`, and assert `"curses" not in sys.modules` after the import.
 
 ## GUI
 
-`layout(snapshot: dict) -> dict` is pure: `{title, rows: [{id, state, pct, label}], bindings}`. `run_gui(store)` builds a Tk window, uses `BINDINGS`, and calls `commands`. Tests call `layout` and `widget_commands(root_widget) -> set[str]` after constructing the window with `tk.Tk(); withdraw()` and destroying it. No `mainloop` in tests.
+`layout` is pure: `layout(snapshot, now=None)` returns `{title, rows: [{id, state, pct, label, seen}], bindings}`. `run_gui(store)` builds a Tk window, uses `BINDINGS`, and calls `commands`. Tests call `layout` and `widget_commands(root_widget) -> set[str]` after constructing the window with `tk.Tk(); withdraw()` and destroying it. No `mainloop` in tests.
 
 ## Web page
 
@@ -239,7 +242,7 @@ Python `safe_href` uses the same three accept rules, including the rejection of 
 | MCP tools | all | Not a surface in `spec/02-goals.md`. CLI and HTTP are the automation surfaces. |
 | MP4 recorder, Tron palette switcher | all | Still deferred. The sound studio, project book, phase lanes, and sidekick comments are Wave D (`08-studio-book-sidekick.md`), not part of Waves A–C. |
 | Studio audio | CLI, TUI, GUI | Those surfaces list and save presets and show `mix_from_snapshot`. Only the web page opens an `AudioContext`. |
-| Transcript scrape of `~/.gemini/.../transcript.jsonl` | all | Harness-specific path. Manual `tokens` is the aligned command. |
+| Linking from the TUI | TUI | The `L` panel lists sessions read-only. `link` is on the CLI, GUI, and web. Wave E (`spec/04-transcript-scraping/spec.md`). |
 | Multipart file upload | web | Import and manifest accept JSON (`tasks`, `manifest` text), not a browser file upload. |
 | Image pixels | TUI, GUI | Both list gallery paths from the snapshot. The web page is the only surface that loads pixels, and only through `/files/<path>`. |
 | Full event history | TUI, GUI | Those surfaces show `lastMsg` from the snapshot. `meta-track events AGENT` and `GET /api/agent/<id>` return the capped log. |

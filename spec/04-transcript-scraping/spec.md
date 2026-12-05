@@ -203,6 +203,6 @@ One writer each.
 1. Parsers and `resolve_transcript` with TC-TX01–08 and TC-TX16. These are pure, apart from the jail test.
 2. `scrape`, the `source` field, and `lastSeen`, with TC-TX09–12, TC-TX15, and TC-P05.
 3. `list_sessions` and `link_session`, with TC-TX13, TC-TX14, TC-TX17, and TC-TX18.
-4. Surfaces and docs. Full `scripts/verify.sh`.
+4. Surfaces and docs. Full `scripts/verify.sh`. Built: `T` and `L`, GUI buttons, the web Transcripts section with per-session Link, `seen` labels (`model.seen_label`) on all three, `serve --scrape-every`, and `tests/security/test_transcript_privacy.py` (TC-TX06 end to end). The TUI sessions panel is read-only; linking there is left to the other surfaces.
 
 Steps 1–3 are one owner (`transcripts.py`). Step 4 can split by surface once step 3 is green.

@@ -445,6 +445,35 @@ class _TrackerHTTPServer(ThreadingHTTPServer):
         self.poll_interval = poll_interval
 
 
+SCRAPE_EVERY_MIN = 5
+
+
+def scrape_loop(store: Store, every: float, stop: threading.Event, *, now=system_now, log=None) -> None:
+    """Scrape all linked agents every `every` seconds until `stop` is set.
+    A TrackerError is logged once per distinct code and the loop goes on."""
+    last_code = None
+    while not stop.wait(every):
+        try:
+            commands.scrape(store, now=now())
+            last_code = None
+        except TrackerError as exc:
+            if exc.code != last_code and log is not None:
+                log(f"scrape: {exc.code}")
+            last_code = exc.code
+
+
+def start_scraper(store: Store, every: float) -> threading.Event:
+    """Run scrape_loop in a daemon thread. Set the returned event to stop it."""
+    import sys
+
+    stop = threading.Event()
+    threading.Thread(
+        target=scrape_loop, args=(store, every, stop),
+        kwargs={"log": lambda msg: print(msg, file=sys.stderr, flush=True)}, daemon=True,
+    ).start()
+    return stop
+
+
 def serve(store: Store, host: str, port: int, *, poll_interval: float = 1.0) -> int:
     """Start the threading HTTP server in a background thread. Returns the
     actual bound port (useful when `port` is 0).

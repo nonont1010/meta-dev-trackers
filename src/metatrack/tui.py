@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from metatrack.bindings import BINDINGS
+from metatrack.model import seen_label
 
 
 def _pct_str(pct: object) -> str:
@@ -26,7 +29,8 @@ def _all_tui_keys() -> set[str]:
     return keys
 
 
-def frame(snapshot: dict, *, selected: int, help_open: bool, panel: str = "") -> str:
+def frame(snapshot: dict, *, selected: int, help_open: bool, panel: str = "",
+          now: datetime | None = None, sessions: dict | None = None, status: str = "") -> str:
     lines: list[str] = []
     project = snapshot.get("project") or ""
     lines.append(str(project))
@@ -41,7 +45,8 @@ def frame(snapshot: dict, *, selected: int, help_open: bool, panel: str = "") ->
         aid = agent.get("id", "")
         state = agent.get("state", "")
         pct = _pct_str(agent.get("pct"))
-        lines.append(f"{marker} {aid} {state} {pct}")
+        seen = seen_label(agent, now)
+        lines.append(f"{marker} {aid} {state} {pct}" + (f" {seen}" if seen else ""))
     if panel == "book":
         lines.append("book")
     elif panel == "studio":
@@ -49,6 +54,18 @@ def frame(snapshot: dict, *, selected: int, help_open: bool, panel: str = "") ->
     elif panel == "feedback":
         for rec in snapshot.get("feedback") or []:
             lines.append(f"{rec.get('status', '')} {rec.get('text', '')}")
+    elif panel == "sessions":
+        lines.append("sessions (this project)")
+        for row in (sessions or {}).get("sessions") or []:
+            lines.append(
+                f"{row.get('updatedAt', '')} {row.get('harness', '')} {row.get('session', '')} "
+                f"{row.get('title', '')}".rstrip()
+            )
+        for err in (sessions or {}).get("errors") or []:
+            lines.append(f"{err.get('harness', '')}: {err.get('code', '')}")
+        lines.append("link: meta-track link ID --harness H --session S")
+    if status:
+        lines.append(status)
     if help_open:
         if lines:
             lines.append("")
@@ -77,7 +94,11 @@ def apply_key(view_state: dict, key: str) -> dict:
         return vs
 
     panel = vs.get("panel") or ""
-    for name in ("book", "studio", "feedback"):
+    if key in BINDINGS["scrape"]["tui"]:
+        vs["action"] = "scrape"
+        return vs
+
+    for name in ("book", "studio", "feedback", "sessions"):
         if key in BINDINGS[name]["tui"]:
             vs["panel"] = "" if panel == name else name
             return vs
@@ -93,6 +114,7 @@ def run_tui(store) -> int:
 
     from metatrack import commands
     from metatrack.clock import system_now
+    from metatrack.errors import TrackerError
 
     def _key_name(ch: int) -> str:
         if ch == curses.KEY_DOWN:
@@ -108,7 +130,20 @@ def run_tui(store) -> int:
         stdscr.keypad(True)
         view: dict = {"selected": 0, "help_open": False, "rows": 0}
         while True:
-            snap = commands.snapshot(store, now=system_now())
+            now = system_now()
+            if view.pop("action", None) == "scrape":
+                try:
+                    res = commands.scrape(store, now=now)
+                    view["status"] = (
+                        f"scrape: {len(res['written'])} written, {len(res['unchanged'])} unchanged, "
+                        f"{len(res['skipped'])} skipped"
+                    )
+                except TrackerError as exc:  # shown, not raised: the TUI keeps running
+                    view["status"] = f"scrape: {exc}"
+            sessions = None
+            if view.get("panel") == "sessions":
+                sessions = commands.list_sessions(store, here=True)
+            snap = commands.snapshot(store, now=now)
             view["rows"] = len(snap.get("agents") or [])
             last = max(0, view["rows"] - 1)
             view["selected"] = min(int(view["selected"]), last)
@@ -117,6 +152,9 @@ def run_tui(store) -> int:
                 selected=int(view["selected"]),
                 help_open=bool(view["help_open"]),
                 panel=str(view.get("panel") or ""),
+                now=now,
+                sessions=sessions,
+                status=str(view.get("status") or ""),
             )
             stdscr.erase()
             height, width = stdscr.getmaxyx()

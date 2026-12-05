@@ -10,7 +10,7 @@ PYTHON = os.environ.get("PYTHON", sys.executable)
 
 def _run(root, env, *argv):
     return subprocess.run([PYTHON, "-m", "metatrack", "--root", str(root), *argv],
-                          env=env, capture_output=True, text=True)
+                          env=env, capture_output=True, text=True, timeout=60)
 
 
 def test_link_then_sessions(tmp_path):
@@ -52,3 +52,10 @@ def test_scrape_prints_without_json(tmp_path):
     (root / ".tracker" / "plan.json").write_text(json.dumps(plan))
     r = _run(root, env, "scrape")
     assert r.returncode == 0 and r.stdout.strip() == "api skipped no_link"
+
+
+def test_scrape_every_below_minimum_is_refused(tmp_path):
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(["src", os.environ.get("PYTHONPATH", "")])}
+    for bad in ("4", "0", "x", "-5"):
+        r = _run(tmp_path, env, "serve", "--port", "0", "--scrape-every", bad)
+        assert r.returncode != 0 and "bad_number" in (r.stdout + r.stderr), bad

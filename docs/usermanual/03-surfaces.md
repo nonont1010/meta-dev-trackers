@@ -26,13 +26,15 @@
 | `r` | Refresh |
 | `i` `e` `b` `c` `p` `t` `m` `f` `u` | init, event, set, check, phase, tokens, import, manifest, app |
 | `B` `S` `n` | book, studio, feedback |
+| `T` | Scrape every linked transcript; the result shows on the last line |
+| `L` | Sessions panel: this project's Antigravity and Claude Code sessions |
 
-The frame is plain text and includes the mix line. `B`, `S`, and `n` open the book, studio, and feedback panels. The terminal does not play audio.
+The frame is plain text and includes the mix line. `B`, `S`, `n`, and `L` open the book, studio, feedback, and sessions panels. The sessions panel is read-only; link from the CLI, GUI, or web. Each agent line ends with `seen 4m`, the time since its last event or transcript turn, and `quiet` when a running agent has been silent for more than 15 minutes. The terminal does not play audio.
 
 ## GUI
 
-`bin/meta-track gui` opens a Tk window with one button per binding whose kind is `button`, plus Ctrl-Q. The window lists the same agent ids as the snapshot. Tests build the window with `withdraw()` and never enter `mainloop`.
+`bin/meta-track gui` opens a Tk window with one button per binding whose kind is `button`, plus Ctrl-Q. The window lists the same agent ids as the snapshot. `scrape` reports what was written and skipped. `sessions` lists this project's sessions; pick one and press `link to ID` to link it to the agent selected in the main window. Agent rows show the same `seen` label as the TUI. Tests build the window with `withdraw()` and never enter `mainloop`.
 
 ## Web
 
-`bin/meta-track serve` listens on `127.0.0.1:4780` unless you pass `--host` and `--port`. The page reads `/api/state` and `/api/stream`. The timeline is one band per phase lane, with each agent drawn from that lane. Play starts the four-channel studio (melody, bubbles, magnetosphere, drone) only after a click, and only when reduced motion is off. Channel levels and tempo come from the snapshot mix. Episode buttons change the scale and timbre. `/sidekick.js` is the same form for a preview page whose origin is listed in `previewOrigins`. Only the feedback routes accept those origins. Every other POST refuses a request whose `Origin` is not the tracker's own with 403 `bad_origin`. A request with no `Origin`, such as one from curl or a script, is accepted.
+`bin/meta-track serve` listens on `127.0.0.1:4780` unless you pass `--host` and `--port`. The page reads `/api/state` and `/api/stream`. The timeline is one band per phase lane, with each agent drawn from that lane. Play starts the four-channel studio (melody, bubbles, magnetosphere, drone) only after a click, and only when reduced motion is off. Channel levels and tempo come from the snapshot mix. Episode buttons change the scale and timbre. The agents table has a `seen` column. The Transcripts section has Scrape and Sessions buttons; each session row has an agent picker and a Link button. `serve --scrape-every 60` scrapes in the background so token counts stay current without a click. `/sidekick.js` is the same form for a preview page whose origin is listed in `previewOrigins`. Only the feedback routes accept those origins. Every other POST refuses a request whose `Origin` is not the tracker's own with 403 `bad_origin`. A request with no `Origin`, such as one from curl or a script, is accepted.

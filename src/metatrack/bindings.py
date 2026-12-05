@@ -18,6 +18,8 @@ BINDINGS: dict[str, dict] = {
     "book": {"tui": ("B",), "gui": {"kind": "button", "name": "book"}},
     "studio": {"tui": ("S",), "gui": {"kind": "button", "name": "studio"}},
     "feedback": {"tui": ("n",), "gui": {"kind": "button", "name": "feedback"}},
+    "scrape": {"tui": ("T",), "gui": {"kind": "button", "name": "scrape"}},
+    "sessions": {"tui": ("L",), "gui": {"kind": "button", "name": "sessions"}},
     "move_next": {"tui": ("j", "Down"), "gui": {"kind": "listsel", "name": "agents"}},
     "move_prev": {"tui": ("k", "Up"), "gui": {"kind": "listsel", "name": "agents"}},
 }

@@ -50,6 +50,8 @@ Agent ids, phase ids, and check names must match `ID_RE` or the command raises `
 }
 ```
 
+Agents may also carry a transcript link (Wave E): `harness` (`antigravity` or `claude`) with `session`, or the older `transcript` (a path relative to the root) or `conversationId` (Antigravity). `link` writes `harness` and `session` and removes the other two.
+
 Unknown keys on plan, phase, and agent objects are preserved on save (`extras: dict` round-trips). `kind` defaults to `agent` when missing so old plans load. `wave` defaults to `null`.
 
 ## events/<id>.jsonl
@@ -111,6 +113,8 @@ Last write wins. Matches `gantt-track --tokens`:
 
 Counts are integers `>= 0`. When `contextUsed` is omitted, store `input + cacheRead`.
 
+Wave E adds `source`: `"manual"` from `tokens`, `"transcript"` from `scrape`. A sample without it reads as manual. `scrape` never replaces a manual sample unless forced. A transcript sample also has `turns`, `contextPeak`, and `lastAt` (the last turn's time). Only counts, the model name, and times are stored, never transcript text.
+
 ### Pricing table (pinned from gantt `serve.mjs`, illustrative, not a bill)
 
 USD per 1,000,000 tokens:
@@ -142,7 +146,7 @@ Context window: 200000 when the model key matches `claude|opus|sonnet|haiku|fabl
 
 `hash` is SHA-256 hex of canonical JSON (`sort_keys=True`, separators `(',', ':')`, UTF-8) of that object after dropping `serverTime`, `hash`, and `root`. Those three keys are not part of the hashed bytes, so two directories with the same tracker files and the same clock produce the same hash.
 
-`agents[]` fields: `id`, `name`, `role`, `model`, `phase`, `wave`, `kind`, `desc`, `owns`, `inPlan`, `state`, `buildState`, `pct`, `lastMsg`, `lastT`, `startedAt`, `endedAt`, `eventCount`, `loc`, `tokens`.
+`agents[]` fields: `id`, `name`, `role`, `model`, `phase`, `wave`, `kind`, `desc`, `owns`, `inPlan`, `state`, `buildState`, `pct`, `lastMsg`, `lastT`, `startedAt`, `endedAt`, `eventCount`, `loc`, `tokens`, `lastSeen`. `lastSeen` is the later of `lastT` and the token sample's `lastAt`. `model.is_quiet(agent, now)` is a display hint (running, nothing seen for 15 minutes), not a state.
 
 Agents with events but no plan row are included with `inPlan: false`, `role: "unplanned"`, `kind: "agent"`. Plan rows with no events stay, `state: "queued"`.
 

@@ -270,6 +270,28 @@ def is_quiet(agent: dict, now: datetime) -> bool:
         return False
 
 
+def seen_label(agent: dict, now: datetime | None) -> str:
+    """Short display text for lastSeen: "seen 4m", "seen 2h", plus " quiet"
+    when is_quiet. Empty when there is no lastSeen or no clock."""
+    seen = agent.get("lastSeen")
+    if not seen or now is None:
+        return ""
+    try:
+        secs = int((now - parse_time(seen)).total_seconds())
+    except ValueError:
+        return ""
+    secs = max(secs, 0)
+    if secs < 60:
+        age = f"{secs}s"
+    elif secs < 3600:
+        age = f"{secs // 60}m"
+    elif secs < 86400:
+        age = f"{secs // 3600}h"
+    else:
+        age = f"{secs // 86400}d"
+    return f"seen {age}" + (" quiet" if is_quiet(agent, now) else "")
+
+
 def _empty_token_row() -> dict:
     return {"input": 0, "cacheRead": 0, "output": 0, "total": 0, "estCostUsd": 0.0}
 
