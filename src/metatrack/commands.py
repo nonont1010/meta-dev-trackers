@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 
 from metatrack import docs as docs_book
+from metatrack import mcp as mcp_mod
 from metatrack import feedback, loc, model, recording, studio, transcripts
 from metatrack.errors import InvalidTransition, NotFound, PathEscape, ValidationError
 from metatrack.store import Store, resolve_artifact
@@ -44,11 +45,36 @@ def init_project(store: Store, name: str, *, force: bool, now: datetime) -> dict
     }
 
 
+def discover_mcp(root, environ: Mapping[str, str] | None = None) -> dict:
+    """Read-only: MCP servers configured on this machine for `root`."""
+    return mcp_mod.discover(root, environ=os.environ if environ is None else environ)
+
+
+def validate_harness(harness: object) -> str | None:
+    if harness is None:
+        return None
+    if harness not in mcp_mod.MCP_HARNESSES:
+        raise ValidationError("bad_harness", f"harness must be one of {', '.join(mcp_mod.MCP_HARNESSES)}")
+    return harness
+
+
+def local_harness(explicit: str | None = None, environ: Mapping[str, str] | None = None) -> str | None:
+    """The harness this process stamps on events: --harness, else TRACKER_HARNESS,
+    else `claude` when CLAUDECODE=1."""
+    env = os.environ if environ is None else environ
+    if explicit is not None:
+        return validate_harness(explicit)
+    if env.get("TRACKER_HARNESS"):
+        return validate_harness(env["TRACKER_HARNESS"])
+    return "claude" if env.get("CLAUDECODE") == "1" else None
+
+
 def record_event(store: Store, agent_id: str, state: str, pct: int | None, msg: str, *, now: datetime,
-                 host: str | None = None) -> dict:
+                 host: str | None = None, harness: str | None = None) -> dict:
     model.validate_id(agent_id, field="agent")
     if host is not None:
         model.validate_id(host, field="host")
+    validate_harness(harness)
     if state not in model.EVENT_STATES:
         raise ValidationError("bad_state", f"unknown event state {state!r}")
 
@@ -69,13 +95,16 @@ def record_event(store: Store, agent_id: str, state: str, pct: int | None, msg: 
     event = {"t": model.timestr(now), "agent": agent_id, "state": state, "pct": stored_pct, "msg": msg}
     if host is not None:
         event["host"] = host
+    if harness is not None:
+        event["harness"] = harness
     store.append_event(event)
     snap = snapshot(store, now=now)
     return {"event": event, "truncated": truncated, "snapshotHash": snap["hash"]}
 
 
 def set_task(store: Store, task_id: str, state: str, note: str, *, now: datetime,
-             host: str | None = None) -> dict:
+             host: str | None = None, harness: str | None = None) -> dict:
+    validate_harness(harness)
     plan = store.load_plan()
     if plan is None:
         raise NotFound("no_plan", "no plan exists")
@@ -92,11 +121,14 @@ def set_task(store: Store, task_id: str, state: str, note: str, *, now: datetime
         snap = snapshot(store, now=now)
         return {"event": None, "snapshotHash": snap["hash"]}
     if state == "running":
-        result = record_event(store, task_id, "start", 0, note or "", now=now, host=host)
+        result = record_event(store, task_id, "start", 0, note or "", now=now, host=host,
+                              harness=harness)
     elif state == "done":
-        result = record_event(store, task_id, "done", 100, note or "", now=now, host=host)
+        result = record_event(store, task_id, "done", 100, note or "", now=now, host=host,
+                              harness=harness)
     elif state == "failed":
-        result = record_event(store, task_id, "failed", None, note or "", now=now, host=host)
+        result = record_event(store, task_id, "failed", None, note or "", now=now, host=host,
+                              harness=harness)
     else:
         raise ValidationError("bad_state", f"unknown set state {state!r}")
 
@@ -473,6 +505,8 @@ def register_host(store: Store, host: dict, *, remote: bool, via: str, now: date
     record = hosts_mod.validate_host_record(host)
     old = next((h for h in store.read_hosts() if h["id"] == record["id"]), None)
     if old:
+        if not (isinstance(host, Mapping) and "mcp" in host):
+            record["mcp"] = old.get("mcp") or []
         if not (isinstance(host, Mapping) and host.get("label")):
             record["label"] = old.get("label") or ""
         if not (isinstance(host, Mapping) and "parent" in host):
@@ -502,7 +536,8 @@ def remove_host(store: Store, host_id: str, *, now: datetime) -> dict:
 
 
 def local_host_record(*, as_id: str | None, parent: str | None, label: str | None,
-                      environ: Mapping[str, str] | None = None, probe=None) -> tuple[dict, str]:
+                      environ: Mapping[str, str] | None = None, probe=None,
+                      root=None) -> tuple[dict, str]:
     """This machine's host record and its `via` for a local write. Reads only.
     Client mode posts the same record; the server then sets `via` itself."""
     from metatrack.hosts import LocalProbe, detect_host, resolve_host_id
@@ -515,15 +550,19 @@ def local_host_record(*, as_id: str | None, parent: str | None, label: str | Non
         host["parent"] = parent
     if label:
         host["label"] = label
+    if root is not None:
+        host["mcp"] = mcp_mod.discover(root, environ=env)["servers"]
     via = "shared-fs" if parent and host["kind"] in ("container", "vm", "wsl") else "local"
     return host, via
 
 
 def register_local_host(store: Store, *, as_id: str | None, parent: str | None, label: str | None,
-                        now: datetime, environ: Mapping[str, str] | None = None, probe=None) -> dict:
+                        now: datetime, environ: Mapping[str, str] | None = None, probe=None,
+                        root=None) -> dict:
     """Detect this machine and register it. A container or VM with a parent
     (from --parent or TRACKER_PARENT_HOST) writes through a shared mount."""
-    host, via = local_host_record(as_id=as_id, parent=parent, label=label, environ=environ, probe=probe)
+    host, via = local_host_record(as_id=as_id, parent=parent, label=label, environ=environ, probe=probe,
+                                  root=root)
     return register_host(store, host, remote=False, via=via, now=now)
 
 

@@ -36,7 +36,7 @@ Global options may appear before or after the command: `--root DIR`, `--json`, `
 | Command | Effect |
 |---|---|
 | `init [NAME] [--force]` | Create `.tracker/plan.json`. `--force` replaces the plan only. |
-| `event AGENT STATE [PCT] MSG...` | Append one event. States: `start`, `progress`, `done`, `blocked`, `failed`, `note`. |
+| `event AGENT STATE [PCT] MSG... [--harness NAME]` | Append one event. States: `start`, `progress`, `done`, `blocked`, `failed`, `note`. |
 | `AGENT STATE [PCT] MSG...` | Same as `event`, unless `AGENT` is itself a command word. |
 | `set ID pending\|running\|done\|failed [NOTE...]` | Build-tracker words. The id must already be in the plan. |
 | `check NAME pass\|fail\|running\|skip [DETAIL...]` | Last write wins for that check. |
@@ -62,6 +62,7 @@ Global options may appear before or after the command: `--root DIR`, `--json`, `
 | `host add ID --kind cloud\|metal\|vm\|container [--parent ID] [--label TEXT]` | Add a host by hand, such as a cloud account to group VMs under. |
 | `host rm ID` | Remove a host. Its children show as orphans. |
 | `hosts [--tree]` | Registered hosts, or the tree of hosts with the agents running on each. |
+| `mcp [--harness H] [--json]` | List the MCP servers configured on this machine for this root: harness, scope, name, transport, command or URL host, `off` if disabled, then errors. Reads config files only. Writes nothing. `--json` prints `{servers, errors}`. |
 | `host scan [--parent ID]` | Register running docker and podman containers and libvirt VMs. Runs `docker`, `podman`, and `virsh` with a 5 s timeout and no shell. The parent defaults to this host. |
 | `record start [--label L]` | Start a recording. Only one can be active. |
 | `record stop` | Stop the active recording. |
@@ -87,6 +88,8 @@ Help is `meta-track --help`. Putting `--help` after `serve` is parsed as a serve
 | `TRACKER_NOW` | Clock override, `YYYY-MM-DDTHH:MM:SS.mmmZ`. Tests set this so hashes match. |
 | `TRACKER_URL` | Client mode: send commands to the tracker server at this loopback URL. Same as `--url`. |
 | `TRACKER_HOST` | Host id that `event` and `set` stamp on events. Default: the short hostname, when it is a valid id. |
+| `TRACKER_HARNESS` | Harness that `event` stamps on the agent (`claude`, `antigravity`, `gemini`, `cursor`, `codex`, `grok`, `pi`, `opencode`). `--harness` wins. With neither, `CLAUDECODE=1` means `claude`. |
+| `TRACKER_MCP_HOME` | Replaces the home directory for every MCP config path. Tests set it so they never read the real home. |
 | `TRACKER_PARENT_HOST` | Parent host for `host register` inside a container or VM. |
 | `TRACKER_AGY_HOME` | Antigravity home for `scrape` and `sessions`. Default `~/.gemini/antigravity-cli`. |
 | `TRACKER_CLAUDE_HOMES` | Colon-separated Claude Code homes. Default `~/.claude` plus every `~/.claude-*` that has a `projects/` folder. |
@@ -108,7 +111,7 @@ These work in client mode: `event`, `set`, `check`, `phase`, `tokens`, `show`, `
 
 ## Web
 
-`GET /healthz` returns `ok`. `GET /api/state` returns the snapshot. `GET /api/stream` sends the snapshot when the hash changes. POST bodies are at most 65536 bytes. The page is static; it does not embed the project name on the server. Links use `safeHref` and accept only `http://`, `https://`, or a single-slash path.
+`GET /healthz` returns `ok`. `GET /api/state` returns the snapshot. `GET /api/stream` sends the snapshot when the hash changes. `GET /api/mcp` returns `{servers, errors}` for this machine and root. POST bodies are at most 65536 bytes. The page is static; it does not embed the project name on the server. Links use `safeHref` and accept only `http://`, `https://`, or a single-slash path.
 
 Recording routes are listed in [the API contract](../spec/03-unified-tracker/contracts/api.md). `serve` runs `tick` every second while a recording is active, and checks for one every 5 seconds when none is.
 

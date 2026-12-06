@@ -48,8 +48,9 @@ HOST = "parity-host"
 
 
 def _cli_env():
+    base = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "TRACKER_HARNESS")}
     return {
-        **os.environ,
+        **base,
         "PYTHONPATH": os.pathsep.join(["src", os.environ.get("PYTHONPATH", "")]),
         "TRACKER_NOW": FIXED_NOW,
         "TRACKER_HOST": HOST,

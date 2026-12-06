@@ -37,6 +37,8 @@ Recording (Wave G) cases TC-REC01 to TC-REC11 are listed in [spec/06-recording/s
 
 Wave F (build topology and remote work) cases TC-HOST01 to TC-HOST08, TC-TOPO01 to TC-TOPO04, TC-SCAN01 to TC-SCAN02, TC-REM01 to TC-REM04 and TC-P06 are listed in [spec/05-build-topology/spec.md](../spec/05-build-topology/spec.md). They cover host detection from fake probes, the host tree, `host scan` with a fake runner, client mode against a test server, and the rule that a remote scrape sends no transcript text.
 
+Wave H (MCP awareness) cases TC-MCP01 to TC-MCP11 are listed in [spec/07-mcp-awareness/spec.md](../spec/07-mcp-awareness/spec.md). They cover discovery in every harness config shape, canaries that must never appear in any output, bad and oversize config, Claude `projects` matching through a symlink, harness stamping, transcript usage counts, the host record and snapshot, parity across `show`, TUI and GUI, the dashboard rendering a hostile server name as text (`tests/unit/test_dashboard_mcp.py`, TC-MCP10), and a 200 ms discovery budget.
+
 ## What a skip means
 
 A skip fails the stage. A missing Tk install should fail the GUI test on that interpreter, not skip it. Use a Python that imports tkinter when you run the full gate.

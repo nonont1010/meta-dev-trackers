@@ -1,0 +1,5 @@
+{"type":"assistant","timestamp":"2026-12-02T01:00:00Z","message":{"id":"m1","model":"claude-sonnet-5","usage":{"input_tokens":10,"output_tokens":5},"content":[{"type":"text","text":"hi"}]}}
+{"type":"assistant","timestamp":"2026-12-02T01:00:01Z","message":{"id":"m2","model":"claude-sonnet-5","usage":{"input_tokens":10,"output_tokens":5},"content":[{"type":"tool_use","id":"tu1","name":"mcp__codegraph__explore","input":{"q":"SECRET-CANARY"}}]}}
+{"type":"assistant","timestamp":"2026-12-02T01:00:02Z","message":{"id":"m2","model":"claude-sonnet-5","usage":{"input_tokens":10,"output_tokens":5},"content":[{"type":"tool_use","id":"tu1","name":"mcp__codegraph__explore","input":{"q":"SECRET-CANARY"}}]}}
+{"type":"assistant","timestamp":"2026-12-02T01:00:03Z","message":{"id":"m3","model":"claude-sonnet-5","usage":{"input_tokens":10,"output_tokens":5},"content":[{"type":"tool_use","id":"tu2","name":"mcp__plugin_x_y__z","input":{}},{"type":"tool_use","id":"tu3","name":"Bash","input":{"command":"ls"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu1","content":"ok"}]}}

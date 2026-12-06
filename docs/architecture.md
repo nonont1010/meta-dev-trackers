@@ -90,6 +90,10 @@ container or VM with the project mounted ──> .tracker/ directly (via: shared
 
 Host records are in `.tracker/hosts/<id>.json`. The snapshot has a `hosts` list, and `topology()` turns it into a tree: metal, then VMs, then containers, with agents on each and an `unplaced` root for agents with no host. Orphans and cycles are marked, not followed. The server stays on loopback with no auth (ADR-003). A remote CLI reaches it through `ssh -R`, and `POST /api/host`, `/api/event` and `/api/set` read the `X-Tracker-Host` and `X-Tracker-Remote` labels. A remote scrape reads `GET /api/scrape/links`, then posts counts to `POST /api/scrape/samples` (at most 1000 per post). `host scan` is the only command that runs a subprocess.
 
+### MCP awareness (Wave H)
+
+`mcp.discover(root)` reads harness config files (JSON, JSONC, TOML) and returns records with `harness`, `scope`, `source`, `name`, `transport`, `command`, `urlHost`, `enabled`, plus errors. It never starts a server and never reads `args`, `env`, `headers`, full URLs or tokens. `host register` stores the records as `mcp` on the host record. `parse_claude` counts `mcp__<server>__<tool>` calls, and a scrape stores `mcp: {server: calls}` on the agent. The model builds `agents[].mcp` as `{configured, used}`: the enabled names on the agent's host for its harness, and the last scrape counts. Contract: [spec/07-mcp-awareness](../spec/07-mcp-awareness/spec.md).
+
 ## Derived state
 
 The last event that is not a `note` decides. `start` and `progress` are `running`. `done` forces percent 100. No events means `queued`, which `show` prints as `pending`. Only notes means `running`. `set ID pending` is allowed only while the task is still queued. `set` on an unknown id does not create an unplanned agent. `event` does.

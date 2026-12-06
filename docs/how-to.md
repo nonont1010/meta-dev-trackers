@@ -98,6 +98,21 @@ python3 -m metatrack --root /path/to/project recordings
 
 Files land in `.tracker/recordings/<id>/`. Consider adding `.tracker/recordings` to `.gitignore`.
 
+## See which MCP servers agents use
+
+Run `meta-track mcp` to list the MCP servers that Claude, Antigravity, Gemini, Cursor, Codex, Grok, pi and opencode have configured here. Add `--harness cursor` to show one harness, or `--json` for scripts. A disabled server shows `off`.
+
+Tell the tracker which harness an agent runs. Pass `--harness cursor` to `event`, or set `TRACKER_HARNESS`. Under Claude Code (`CLAUDECODE=1`) the harness is `claude` by default.
+
+```bash
+meta-track host register          # saves this machine's servers on its host record
+meta-track event api start "go" --harness codex
+meta-track scrape                 # counts mcp__server__tool calls in Claude transcripts
+meta-track show                   # one mcp: line per agent
+```
+
+The dashboard shows chips on each agent row (used servers with counts first, then configured ones) and lists each host's servers by harness in the Hosts panel. Plugin servers and claude.ai connectors are in no config file, so they show only once used.
+
 ## Track agents on another machine
 
 The server stays on `127.0.0.1`. A remote machine reaches it through an SSH reverse tunnel, and `meta-track` runs there in client mode.

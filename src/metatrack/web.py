@@ -32,6 +32,8 @@ from metatrack.store import Store, resolve_artifact
 INDEX_PATH = Path(__file__).resolve().parent / "resources" / "index.html"
 
 _MAX_BODY = 65536
+# A host record may carry 1024 MCP server records (Wave H): about 200 KiB.
+_BODY_LIMITS = {"/api/host": 512 * 1024}
 _LOOPBACK_NAMES = ("127.0.0.1", "localhost", "::1")
 _PING_SECONDS = 15.0
 
@@ -81,13 +83,14 @@ def _post_event(store: Store, body: object, now, headers=None):
     b = _as_dict(body)
     host = b.get("host") if "host" in b else _header_host(headers)
     return commands.record_event(store, b.get("agent"), b.get("state"), b.get("pct"), b.get("msg"), now=now,
-                                 host=host)
+                                 host=host, harness=b.get("harness"))
 
 
 def _post_set(store: Store, body: object, now, headers=None):
     b = _as_dict(body)
     host = b.get("host") if "host" in b else _header_host(headers)
-    return commands.set_task(store, b.get("id"), b.get("state"), b.get("note"), now=now, host=host)
+    return commands.set_task(store, b.get("id"), b.get("state"), b.get("note"), now=now, host=host,
+                             harness=b.get("harness"))
 
 
 def _post_host(store: Store, body: object, now, headers=None):
@@ -342,6 +345,8 @@ class _Handler(BaseHTTPRequestHandler):
                 agent_id = unquote(path[len("/api/agent/") :])
                 result = commands.agent_events(store, agent_id)
                 self._send_json(200, result)
+            elif path == "/api/mcp":
+                self._send_json(200, commands.discover_mcp(store.root))
             elif path == "/api/docs":
                 self._send_json(200, commands.list_docs(store))
             elif path.startswith("/api/docs/"):
@@ -560,7 +565,7 @@ class _Handler(BaseHTTPRequestHandler):
             if raw is not None:
                 result = self._post_raw(store, unquote(raw.group(1)), raw.group(2))
             else:
-                body = self._read_json_body()
+                body = self._read_json_body(_BODY_LIMITS.get(path, _MAX_BODY))
                 if path in _HEADER_ROUTES:
                     result = handler(store, body, system_now(), self.headers)
                 else:
@@ -598,18 +603,18 @@ class _Handler(BaseHTTPRequestHandler):
         fn = commands.append_audio if kind == "audio" else commands.append_shot
         return fn(store, rec_id, data, mime, now=system_now())
 
-    def _read_json_body(self) -> object:
+    def _read_json_body(self, limit: int = _MAX_BODY) -> object:
         length_header = self.headers.get("Content-Length")
         try:
             length = int(length_header) if length_header is not None else 0
         except (TypeError, ValueError):
             length = 0
 
-        if length > _MAX_BODY:
+        if length > limit:
             # Do not read (and keep) an oversized body; close the
             # connection after the error response instead of draining it.
             self.close_connection = True
-            raise ValidationError("body_too_large", f"body exceeds {_MAX_BODY} bytes")
+            raise ValidationError("body_too_large", f"body exceeds {limit} bytes")
 
         raw = self.rfile.read(length) if length > 0 else b""
         if not raw:

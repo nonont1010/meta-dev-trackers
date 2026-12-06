@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from metatrack.bindings import BINDINGS
+from metatrack.mcp import usage_line
 from metatrack.model import seen_label, topology, tree_lines
 
 
@@ -48,6 +49,9 @@ def frame(snapshot: dict, *, selected: int, help_open: bool, panel: str = "",
         pct = _pct_str(agent.get("pct"))
         seen = seen_label(agent, now)
         lines.append(f"{marker} {aid} {state} {pct}" + (f" {seen}" if seen else ""))
+        detail = usage_line(agent.get("mcp")) if idx == selected else ""
+        if detail:
+            lines.append(f"  {detail}")
     if panel == "book":
         lines.append("book")
     elif panel == "studio":

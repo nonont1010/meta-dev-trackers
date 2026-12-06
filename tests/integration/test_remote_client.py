@@ -57,7 +57,8 @@ def _req(port, method, path, payload=None, headers=None):
 
 
 def _cli(cwd, port, args, extra_env=None, root=None):
-    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(Path("src").resolve()), os.environ.get("PYTHONPATH", "")]),
+    base = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "TRACKER_HARNESS")}
+    env = {**base, "PYTHONPATH": os.pathsep.join([str(Path("src").resolve()), os.environ.get("PYTHONPATH", "")]),
            "TRACKER_NOW": FIXED_NOW, "TRACKER_HOST": "rem-host", "TRACKER_URL": f"http://127.0.0.1:{port}",
            **(extra_env or {})}
     cmd = [PYTHON, "-m", "metatrack"]

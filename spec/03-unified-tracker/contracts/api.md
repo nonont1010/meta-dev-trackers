@@ -192,6 +192,7 @@ meta-track host add ID --kind cloud|metal|vm|container [--parent ID] [--label TE
 meta-track host rm ID
 meta-track host scan [--parent ID]          # docker, podman, virsh; 5 s timeout, no shell
 meta-track hosts [--tree]
+meta-track mcp [--harness H] [--json]       # Wave H: MCP servers on this machine, config files only, writes nothing
 meta-track --url URL <command>              # client mode; TRACKER_URL also works
 meta-track --allow-insecure-url --url URL <command>
 ```
@@ -214,7 +215,7 @@ Implemented by `metatrack.web.serve(store, host, port, *, poll_interval: float =
 | `GET /api/stream` | | SSE: `retry: 2000`, then `event: state` with the snapshot on connect and again whenever `hash` changes (`poll_interval` seconds). `: ping` every 15 s when no state was sent in that window. |
 | `GET /api/agent/<id>` | | `agent_events` |
 | `POST /api/init` | `{name, force?}` | `init_project` |
-| `POST /api/event` | `{agent, state, pct?, msg?, host?}` | `record_event`. `host` falls back to `X-Tracker-Host`. |
+| `POST /api/event` | `{agent, state, pct?, msg?, host?}` | `record_event`. `host` falls back to `X-Tracker-Host`. Wave H: `harness` is also accepted (bad value is `bad_harness`). |
 | `POST /api/set` | `{id, state, note?, host?}` | `set_task`. `host` falls back to `X-Tracker-Host`. |
 | `POST /api/check` | `{name, status, detail?}` | `record_check` |
 | `POST /api/phase` | `{id, status}` | `set_phase` |
@@ -225,7 +226,8 @@ Implemented by `metatrack.web.serve(store, host, port, *, poll_interval: float =
 | `POST /api/scrape` | `{id?, force?}` | `scrape` (Wave E) |
 | `GET /api/scrape/links?id=` | | linked agents, for a remote scrape (Wave F). Each row has the agent id, its link, and its token `source`. |
 | `POST /api/scrape/samples` | `{samples, force?}` | `accept_samples`. At most 1000 samples, each `{agent, input, cacheRead, output, ...}` counts only. A bad one is `bad_sample`. Unknown agents are skipped. The manual and unchanged rules match `scrape`. |
-| `POST /api/host` | `{host}` | `register_host`. `remote` and `via` come only from `X-Tracker-Remote` (`ssh-tunnel`), never the body. Same-origin rules apply. |
+| `POST /api/host` | `{host}` | `register_host`. Wave H: the host may carry `mcp`, a list of at most 1024 records; unknown keys are dropped. `remote` and `via` come only from `X-Tracker-Remote` (`ssh-tunnel`), never the body. Same-origin rules apply. |
+| `GET /api/mcp` | | `{servers, errors}` from `mcp.discover` for the server's machine and root (Wave H) |
 | `GET /api/sessions?here=1` | | `list_sessions` (Wave E) |
 | `POST /api/link` | `{id, harness, session}` | `link_session` (Wave E) |
 | `GET /api/recordings` | | `recording.list_recordings` (Wave G) |
@@ -267,6 +269,15 @@ function safeHref(url) {
 ```
 
 Python `safe_href` uses the same three accept rules, including the rejection of `//`. Gallery images use `<img src="/files/` plus the snapshot's relative path, not a caller-supplied URL. Default theme is one high-contrast dark stylesheet. Waves A–C ship that page without the studio, the book, or the sidekick dock. Wave D adds those (`08-studio-book-sidekick.md`). No video recorder.
+
+## MCP awareness (Wave H)
+
+Contract: `spec/07-mcp-awareness/spec.md`. Snapshot additions:
+
+- `hosts[].mcp`: list of `{harness, scope, source, name, transport, command, urlHost, enabled}`, possibly `[]`. No other key is stored.
+- `agents[].mcp`: `{configured: [names], used: {name: calls}}`. Absent when the agent has neither.
+- `agent.harness` may be any of `claude`, `antigravity`, `gemini`, `cursor`, `codex`, `grok`, `pi`, `opencode`. `link --harness` still takes only `antigravity` and `claude`.
+- Environment: `TRACKER_HARNESS`, `TRACKER_MCP_HOME`. Never recorded: `args`, `env`, `headers`, `cwd`, tokens, full URLs.
 
 ## Surface exclusions
 

@@ -41,6 +41,8 @@ A good run prints `PASS <n>/<n> <seconds>s`.
 
 Agents on other machines report through `ssh -R` and `meta-track --url`, and `meta-track hosts --tree` shows where each one runs. See [how-to](docs/how-to.md#track-agents-on-another-machine).
 
+`meta-track mcp` lists the MCP servers that eight harnesses have configured on this machine, and the board shows which ones each agent used. It reads config files only; it never starts a server and never reads args, env, headers or URLs. See [how-to](docs/how-to.md#see-which-mcp-servers-agents-use).
+
 ## Docs
 
 Browse the site from a checkout at [docs/index.html](docs/index.html), or on GitHub Pages at <https://nonont1010.github.io/meta-dev-trackers/>.
@@ -65,6 +67,7 @@ Browse the site from a checkout at [docs/index.html](docs/index.html), or on Git
 | `docs/` | Guides and the Pages site |
 | `spec/05-build-topology/` | Wave F, hosts and remote work |
 | `spec/06-recording/` | Wave G, studio recording |
+| `spec/07-mcp-awareness/` | Wave H, MCP servers per harness |
 | `spec/03-unified-tracker/` | The implementation contract |
 | `assets/logo.svg` | Square mark |
 

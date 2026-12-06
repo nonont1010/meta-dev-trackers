@@ -9,6 +9,7 @@ import threading
 from pathlib import Path
 
 from metatrack import commands, model
+from metatrack import mcp as mcp_mod
 from metatrack.clock import system_now
 from metatrack.errors import (
     CorruptPlan,
@@ -47,6 +48,7 @@ _SUBCOMMAND_WORDS = frozenset(
         "sessions",
         "host",
         "hosts",
+        "mcp",
         "link",
         "record",
         "recordings",
@@ -81,8 +83,10 @@ Global options (before or after the subcommand):
 
 Commands:
   init [NAME] [--force]
-  event AGENT STATE [PCT] MSG...
-  set ID pending|running|done|failed [NOTE...]
+  event AGENT STATE [PCT] MSG... [--harness NAME]
+                           NAME: claude|antigravity|gemini|cursor|codex|grok|pi|opencode
+                           (else $TRACKER_HARNESS, else claude when CLAUDECODE=1)
+  set ID pending|running|done|failed [NOTE...] [--harness NAME]
   check NAME pass|fail|running|skip [DETAIL...]
   phase ID pending|active|done
   tokens AGENT INPUT CACHE_READ OUTPUT [CONTEXT_USED] [MODEL]
@@ -100,13 +104,15 @@ Commands:
   feedback ack ID
   scrape [ID] [--force]    transcript token counts (TRACKER_AGY_HOME, TRACKER_CLAUDE_HOMES)
   sessions [--here]        recent Antigravity and Claude Code sessions
-  link ID --harness antigravity|claude --session SESSION
+  link ID --harness antigravity|claude --session SESSION   (only these two have transcripts)
   host                     this machine: arch, OS, VM or container (writes nothing)
   host register [--as ID] [--parent ID] [--label TEXT]
   host add ID --kind cloud|metal|vm|container [--parent ID] [--label TEXT]
   host rm ID
   host scan [--parent ID]  register running docker/podman containers and libvirt VMs
-  hosts [--tree]           registered hosts, or the host tree with agents
+  hosts [--tree]           registered hosts, or the host tree with agents (mcp:N = servers)
+  mcp [--harness H]        MCP servers in harness config files on this machine (writes nothing,
+                           runs nothing; never reads args, env, headers or full URLs)
   record start [--label TEXT] | stop | status | tick
   record config [--max-hours H] [--max-mb N] [--total-gb N] [--audio on|off] [--bitrate N]
                 [--chunk-sec N] [--states on|off] [--state-every N] [--shots on|off]
@@ -214,6 +220,17 @@ def _emit_result(result: object, *, use_json: bool) -> None:
                 f"{agent.get('id')} {agent.get('buildState')} {agent.get('host') or '-'} "
                 f"{agent.get('name')} {agent.get('lastMsg', '')}"
             )
+            line = mcp_mod.usage_line(agent.get("mcp"))
+            if line:
+                print(f"  {line}")
+        return
+    if "servers" in result and "errors" in result:
+        for s in result["servers"]:
+            what = s["command"] if s["transport"] == "stdio" else s["urlHost"]
+            print(f"{s['harness']} {s['scope']} {s['name']} {s['transport']} {what or '-'}"
+                  + ("" if s["enabled"] else " off"))
+        for err in result["errors"]:
+            print(f"error {err['harness']} {err['source']} {err['code']}")
         return
     if "content" in result:
         text = result["content"]
@@ -343,6 +360,19 @@ def _record_cmd(store, args: list[str], now, use_json: bool) -> dict:
     return result
 
 
+def _mcp_cmd(args: list[str], root) -> dict:
+    rest = list(args)
+    harness = _take_opt(rest, "--harness")
+    if rest:
+        raise ValidationError("bad_command", f"unexpected argument {rest[0]!r}")
+    result = commands.discover_mcp(root)
+    if harness is not None:
+        commands.validate_harness(harness)
+        result = {"servers": [s for s in result["servers"] if s["harness"] == harness],
+                  "errors": [e for e in result["errors"] if e["harness"] == harness]}
+    return result
+
+
 def _is_int(token: str) -> bool:
     if not token or (token[0] == "-" and len(token) == 1):
         return False
@@ -426,17 +456,21 @@ def _dispatch(store: Store, use_json: bool, rest: list[str]) -> int:
             result = commands.init_project(store, name, force=force, now=now)
 
         elif cmd == "event":
+            args = list(args)
+            harness = commands.local_harness(_take_opt(args, "--harness"))
             agent, state, pct, msg = _parse_event_tail(args)
             result = commands.record_event(store, agent, state, pct, msg, now=now,
-                                           host=commands.local_host_id())
+                                           host=commands.local_host_id(), harness=harness)
 
         elif cmd == "set":
+            args = list(args)
+            harness = commands.local_harness(_take_opt(args, "--harness"))
             if len(args) < 2:
                 raise ValidationError("bad_state", "set requires ID and state")
             task_id, state = args[0], args[1]
             note = " ".join(args[2:])
             result = commands.set_task(store, task_id, state, note, now=now,
-                                       host=commands.local_host_id())
+                                       host=commands.local_host_id(), harness=harness)
 
         elif cmd == "check":
             if len(args) < 2:
@@ -552,7 +586,8 @@ def _dispatch(store: Store, use_json: bool, rest: list[str]) -> int:
                 as_id = _take_opt(rest, "--as")
                 parent = _take_opt(rest, "--parent")
                 label = _take_opt(rest, "--label")
-                result = commands.register_local_host(store, as_id=as_id, parent=parent, label=label, now=now)
+                result = commands.register_local_host(store, as_id=as_id, parent=parent, label=label, now=now,
+                                                      root=store.root)
                 line = f"{result['host']['id']} registered {result['host']['kind']} {result['host']['arch']}"
             elif action == "add":
                 kind = _take_opt(rest, "--kind")
@@ -580,6 +615,10 @@ def _dispatch(store: Store, use_json: bool, rest: list[str]) -> int:
                 _emit_result(result, use_json=True)
             else:
                 print(line)
+            return 0
+
+        elif cmd == "mcp":
+            _emit_result(_mcp_cmd(args, store.root), use_json=use_json)
             return 0
 
         elif cmd == "hosts":
@@ -859,13 +898,22 @@ def _dispatch_remote(cl, root: Path, use_json: bool, rest: list[str]) -> int:
             raise ValidationError("not_remote", f"{cmd} is not available in client mode (--url / TRACKER_URL)")
         line = None
         if cmd == "event":
+            args = list(args)
+            harness = commands.local_harness(_take_opt(args, "--harness"))
             agent, state, pct, msg = _parse_event_tail(args)
-            result = cl.post("/api/event", {"agent": agent, "state": state, "pct": pct, "msg": msg, "host": host_id})
+            body = {"agent": agent, "state": state, "pct": pct, "msg": msg, "host": host_id}
+            if harness is not None:
+                body["harness"] = harness
+            result = cl.post("/api/event", body)
         elif cmd == "set":
+            args = list(args)
+            harness = commands.local_harness(_take_opt(args, "--harness"))
             if len(args) < 2:
                 raise ValidationError("bad_state", "set requires ID and state")
-            result = cl.post("/api/set", {"id": args[0], "state": args[1], "note": " ".join(args[2:]),
-                                          "host": host_id})
+            body = {"id": args[0], "state": args[1], "note": " ".join(args[2:]), "host": host_id}
+            if harness is not None:
+                body["harness"] = harness
+            result = cl.post("/api/set", body)
         elif cmd == "check":
             if len(args) < 2:
                 raise ValidationError("bad_status", "check requires NAME and status")
@@ -936,11 +984,15 @@ def _dispatch_remote(cl, root: Path, use_json: bool, rest: list[str]) -> int:
             label = _take_opt(rest2, "--label")
             if rest2:
                 raise ValidationError("bad_host", f"unexpected argument {rest2[0]!r}")
-            host, _via = commands.local_host_record(as_id=as_id, parent=parent, label=label)
+            host, _via = commands.local_host_record(as_id=as_id, parent=parent, label=label, root=root)
             result = cl.post("/api/host", {"host": host})
             line = f"{result['host']['id']} registered {result['host']['kind']} {result['host']['arch']} remote"
         elif cmd == "host":
             return _dispatch(Store(root), use_json, rest)  # facts only; writes nothing
+        elif cmd == "mcp":
+            # This machine's config files: nothing is sent.
+            _emit_result(_mcp_cmd(args, root), use_json=use_json)
+            return 0
         elif cmd == "hosts":
             tree = _pop_flag(args, "--tree")
             snap = cl.get("/api/state")

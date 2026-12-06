@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from metatrack.bindings import BINDINGS
+from metatrack.mcp import usage_line
 from metatrack.model import seen_label, topology
 
 if TYPE_CHECKING:
@@ -28,6 +29,7 @@ def layout(snapshot: dict, now=None) -> dict:
                 "pct": agent.get("pct"),
                 "label": label,
                 "seen": seen_label(agent, now),
+                "mcp": usage_line(agent.get("mcp")),
             }
         )
     return {"title": title, "rows": rows, "bindings": BINDINGS}
@@ -97,11 +99,20 @@ def build_window(store: Store):
     scroll.pack(side="right", fill="y")
     agent_list.configure(yscrollcommand=scroll.set)
 
+    detail_var = tk.StringVar()
+    detail_label = tk.Label(root, textvariable=detail_var, anchor="w")
+    detail_label.pack(fill="x", padx=8)
+    root.metatrack_detail = detail_var  # type: ignore[attr-defined]
+
     btn_frame = tk.Frame(root)
     btn_frame.pack(fill="x", padx=8, pady=4)
 
     rec_var = tk.StringVar()
     tk.Label(root, textvariable=rec_var, anchor="w").pack(fill="x", padx=8)
+
+    mcp_lines: list[str] = []
+    agent_list.bind("<<ListboxSelect>>", lambda e: show_detail())
+    root.metatrack_show_detail = lambda: show_detail()  # type: ignore[attr-defined]
 
     def refresh_view() -> None:
         now = system_now()
@@ -119,6 +130,14 @@ def build_window(store: Store):
             pct_s = "" if pct is None else f"{pct}%"
             line = f"{row['id']}  {row['state']}  {pct_s}  {row['seen']}  {row['label']}".strip()
             agent_list.insert("end", line)
+        mcp_lines.clear()
+        mcp_lines.extend(row["mcp"] for row in spec["rows"])
+        show_detail()
+
+    def show_detail(_event=None) -> None:
+        sel = agent_list.curselection()
+        idx = int(sel[0]) if sel else -1
+        detail_var.set(mcp_lines[idx] if 0 <= idx < len(mcp_lines) else "")
 
     def selected_agent_id() -> str | None:
         sel = agent_list.curselection()

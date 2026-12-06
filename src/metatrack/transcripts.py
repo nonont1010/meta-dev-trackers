@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Iterable, Iterator, Mapping
 
 from .errors import PathEscape, ValidationError
+from .mcp import USED_CAP, clean_name, clean_used
 from .model import timestr
 
 MAX_LINE = 8 * 1024 * 1024
@@ -228,7 +229,25 @@ def parse_antigravity(lines: Iterable[str]) -> dict:
     return _summarize(turns, model, last_at)
 
 
+def _count_mcp(content: object, seen: dict) -> None:
+    """Record `mcp__<server>__<tool>` tool_use blocks, once per block id."""
+    if not isinstance(content, list):
+        return
+    for block in content:
+        if not isinstance(block, dict) or block.get("type") != "tool_use":
+            continue
+        name = block.get("name")
+        if not isinstance(name, str) or not name.startswith("mcp__"):
+            continue
+        server = clean_name(name.split("__", 2)[1] if name.count("__") >= 1 else "")
+        bid = block.get("id")
+        if not server or not isinstance(bid, str) or not bid:
+            continue
+        seen.setdefault(bid, server)
+
+
 def parse_claude(lines: Iterable[str]) -> dict:
+    mcp_calls: dict[str, str] = {}
     turns: dict = {}
     model = ""
     last_at = None
@@ -238,6 +257,8 @@ def parse_claude(lines: Iterable[str]) -> dict:
         if e.get("type") != "assistant":
             continue
         msg = e.get("message")
+        if isinstance(msg, dict):
+            _count_mcp(msg.get("content"), mcp_calls)
         if not isinstance(msg, dict) or not isinstance(msg.get("usage"), dict):
             continue
         m = msg.get("model")
@@ -250,13 +271,20 @@ def parse_claude(lines: Iterable[str]) -> dict:
         key = ("m", mid) if isinstance(mid, str) and mid else ("n", i)
         turns[key] = (_count(u.get("input_tokens")) + _count(u.get("cache_creation_input_tokens")),
                       _count(u.get("cache_read_input_tokens")), _count(u.get("output_tokens")))
-    return _summarize(turns, model, last_at)
+    result = _summarize(turns, model, last_at)
+    used: dict[str, int] = {}
+    for server in mcp_calls.values():
+        if server in used or len(used) < USED_CAP:
+            used[server] = used.get(server, 0) + 1
+    if used:
+        result["mcp"] = used
+    return result
 
 
 # -- scrape -----------------------------------------------------------------
 
 MAX_TRANSCRIPT = 512 * 1024 * 1024
-_SAMPLE_KEYS = ("input", "cacheRead", "output", "contextUsed", "contextPeak", "turns", "model", "lastAt")
+_SAMPLE_KEYS = ("input", "cacheRead", "output", "contextUsed", "contextPeak", "turns", "model", "lastAt", "mcp")
 
 
 def _parser_for(agent: dict, path: Path):
@@ -305,7 +333,8 @@ def read_counts(root: Path, agent: dict, *, homes: Homes) -> tuple[dict | None, 
             lines.close()
     except OSError:
         return None, "not_found"
-    return {"agent": agent["id"], **{k: parsed[k] for k in _SAMPLE_KEYS if parsed[k] is not None}}, None
+    return {"agent": agent["id"], **{k: parsed[k] for k in _SAMPLE_KEYS
+                                     if parsed.get(k) is not None and (k != "mcp" or parsed[k])}}, None
 
 
 def _plan_agents(store, agent_id: str | None) -> list[dict]:
@@ -355,6 +384,12 @@ def clean_sample(raw: object) -> dict:
         if isinstance(v, bool) or not isinstance(v, int) or v < 0 or v > 2**53:
             raise ValidationError("bad_sample", f"{k} must be a non-negative integer")
         out[k] = v
+    used = raw.get("mcp")
+    if used is not None:
+        try:
+            out["mcp"] = clean_used(used)
+        except ValueError as exc:
+            raise ValidationError("bad_sample", str(exc)) from None
     m = raw.get("model")
     if m is not None:
         if not isinstance(m, str) or len(m) > 128 or not m.isprintable():

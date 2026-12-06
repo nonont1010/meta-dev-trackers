@@ -107,6 +107,9 @@
   #hosts > ul { padding-left: 0; }
   #hosts .tag, #hosts .badge { font: 700 10px/1 var(--mono); padding: 2px 5px; margin-left: 6px; border: 1px solid var(--line); border-radius: 3px; }
   #hosts .chip { margin-left: 6px; padding: 0 6px; }
+  .chip.mcp { margin-left: 6px; padding: 0 6px; opacity: .75; }
+  .chip.mcp.used { opacity: 1; font-weight: 600; }
+  .chip.mcp.off { text-decoration: line-through; }
   .bar { height: 6px; background: #0d1220; border-radius: 99px; overflow: hidden; margin-top: 4px; min-width: 80px; }
   .bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--tabby), var(--gold)); }
   ul#checks, ul#feed, ul#book, ul#presets, ul#feedback { list-style: none; margin: 0; padding: 0; }
@@ -312,7 +315,7 @@ function hostTree(snap) {
     });
     var kind = (r && r.kind) || "unknown";
     all[id] = {id: id, kind: kind, arch: (r && r.arch) || "unknown", os: (r && r.os) || "other",
-      remote: !!(r && r.remote), registered: !!r, agents: nodes[id] || [], children: [],
+      remote: !!(r && r.remote), registered: !!r, agents: nodes[id] || [], children: [], mcp: (r && Array.isArray(r.mcp)) ? r.mcp : [],
       quiet: !!r && kind !== "cloud" && now != null && seen != null && now - seen > QUIET_MS};
     parent[id] = r && typeof r.parent === "string" && r.parent ? r.parent : null;
   });
@@ -337,6 +340,46 @@ function hostTree(snap) {
   return {roots: roots, unplaced: unplaced};
 }
 
+function mcpChips(mcp) {
+  var out = [];
+  if (!mcp || typeof mcp !== "object") return out;
+  var used = (mcp.used && typeof mcp.used === "object") ? mcp.used : {};
+  var usedNames = Object.keys(used).sort();
+  usedNames.forEach(function (n) { out.push({text: n + " \u00d7" + used[n], used: true}); });
+  (Array.isArray(mcp.configured) ? mcp.configured : []).forEach(function (n) {
+    if (!Object.prototype.hasOwnProperty.call(used, n)) out.push({text: String(n), used: false});
+  });
+  return out;
+}
+
+function mcpHostList(records) {
+  var ul = document.createElement("ul");
+  var groups = {};
+  (Array.isArray(records) ? records : []).forEach(function (r) {
+    if (!r || typeof r !== "object") return;
+    var h = String(r.harness || "unknown");
+    (groups[h] = groups[h] || []).push(r);
+  });
+  Object.keys(groups).sort().forEach(function (h) {
+    var li = document.createElement("li");
+    var title = document.createElement("strong");
+    title.textContent = h;
+    li.appendChild(title);
+    groups[h].forEach(function (r) {
+      var sp = document.createElement("span");
+      sp.className = "chip mcp" + (r.enabled === false ? " off" : "");
+      var where = r.command || r.urlHost || "";
+      var parts = [String(r.name || ""), String(r.transport || "unknown")];
+      if (where) parts.push(String(where));
+      if (r.enabled === false) parts.push("off");
+      sp.textContent = parts.join(" \u00b7 ");
+      li.appendChild(sp);
+    });
+    ul.appendChild(li);
+  });
+  return ul;
+}
+
 function hostRow(node) {
   var li = document.createElement("li");
   var name = document.createElement("strong");
@@ -354,6 +397,7 @@ function hostRow(node) {
   if (node.quiet) tag("tag quiet", "quiet");
   if (!node.registered) tag("tag unregistered", "unregistered");
   node.agents.forEach(function (a) { tag("chip state-" + a.state, a.id); });
+  if (node.mcp && node.mcp.length) li.appendChild(mcpHostList(node.mcp));
   if (node.children.length) {
     var ul = document.createElement("ul");
     node.children.forEach(function (c) { ul.appendChild(hostRow(c)); });
@@ -443,6 +487,14 @@ function render(snap) {
     cells.forEach(function (c, i) {
       var td = document.createElement("td");
       td.textContent = c;
+      if (i === 5) {
+        mcpChips(a.mcp).forEach(function (m) {
+          var chip = document.createElement("span");
+          chip.className = "chip mcp" + (m.used ? " used" : "");
+          chip.textContent = m.text;
+          td.appendChild(chip);
+        });
+      }
       if (i === 3) {
         var bar = document.createElement("div");
         bar.className = "bar";

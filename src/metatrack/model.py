@@ -13,6 +13,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from metatrack.errors import ValidationError
+from metatrack.mcp import MCP_HARNESSES
 
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 
@@ -84,6 +85,31 @@ def event_host(events: list[dict]) -> str | None:
             if isinstance(h, str) and ID_RE.match(h):
                 return h
     return None
+
+
+def event_harness(events: list[dict]) -> str | None:
+    """The harness of the last kept event that names a known one."""
+    for ev in reversed(events):
+        if isinstance(ev, dict) and ev.get("state") in EVENT_STATES:
+            h = ev.get("harness")
+            if h in MCP_HARNESSES:
+                return h
+    return None
+
+
+def agent_mcp(harness: str | None, host_record: dict | None, sample: dict | None) -> dict | None:
+    """`{configured, used}` for one agent, or None when both are empty."""
+    configured: set[str] = set()
+    if harness and isinstance(host_record, dict):
+        for s in host_record.get("mcp") or []:
+            if isinstance(s, dict) and s.get("harness") == harness and s.get("enabled", True) \
+                    and isinstance(s.get("name"), str):
+                configured.add(s["name"])
+    used = sample.get("mcp") if isinstance(sample, dict) else None
+    used = dict(used) if isinstance(used, dict) else {}
+    if not configured and not used:
+        return None
+    return {"configured": sorted(configured), "used": used}
 
 
 def new_plan(project: str, now: datetime) -> dict:
@@ -538,6 +564,7 @@ def reduce_snapshot(
         if isinstance(t, dict) and t.get("agent"):
             tokens_by_agent[t["agent"]] = t
 
+    host_by_id = {h["id"]: h for h in hosts or [] if isinstance(h, dict) and h.get("id")}
     agents = []
     counts = {"queued": 0, "running": 0, "done": 0, "blocked": 0, "failed": 0}
 
@@ -547,6 +574,8 @@ def reduce_snapshot(
         derived = derive_agent(events)
 
         ev_host = event_host(events)
+        plan_harness = row.get("harness") if row is not None else None
+        harness = event_harness(events) or (plan_harness if plan_harness in MCP_HARNESSES else None)
         plan_host = row.get("host") if row is not None else None
         if not (isinstance(plan_host, str) and ID_RE.match(plan_host)):
             plan_host = None
@@ -598,7 +627,11 @@ def reduce_snapshot(
             "lastSeen": last_seen(derived["lastT"], sample),
             "host": ev_host or plan_host,
             "moved": bool(ev_host and plan_host and ev_host != plan_host),
+            "harness": harness,
         }
+        mcp_info = agent_mcp(harness, host_by_id.get(ev_host or plan_host), sample)
+        if mcp_info is not None:
+            agent["mcp"] = mcp_info
         agents.append(agent)
         counts[derived["state"]] = counts.get(derived["state"], 0) + 1
 
@@ -729,7 +762,8 @@ def host_rows(records: list[dict], agents: list[dict]) -> list[dict]:
         seen = rec.get("t")
         for a in placed:
             seen = _later(seen, a.get("lastSeen"))
-        rows.append({**rec, "agents": [a["id"] for a in placed], "lastSeen": seen})
+        rows.append({**rec, "mcp": rec.get("mcp") or [], "agents": [a["id"] for a in placed],
+                     "lastSeen": seen})
     return rows
 
 
@@ -778,6 +812,7 @@ def topology(snapshot: dict) -> list[dict]:
             "os": (rec or {}).get("os") or "other",
             "remote": bool((rec or {}).get("remote")),
             "registered": rec is not None,
+            "mcp": len((rec or {}).get("mcp") or []),
             "lastSeen": seen,
             "agents": [chip for chip, _ in on_host.get(hid, [])],
             "children": [],
@@ -817,7 +852,7 @@ def topology(snapshot: dict) -> list[dict]:
     if unplaced:
         roots.append({"host": "unplaced", "label": "", "kind": "unknown", "arch": "unknown", "os": "other",
                       "remote": False, "registered": False, "lastSeen": None, "quiet": False,
-                      "unplaced": True, "agents": unplaced, "children": []})
+                      "mcp": 0, "unplaced": True, "agents": unplaced, "children": []})
     return roots
 
 
@@ -836,6 +871,8 @@ def tree_lines(roots: list[dict]) -> list[str]:
             f"{a['id']}({a.get('state')}{'' if a.get('pct') is None else ' ' + str(a['pct']) + '%'})"
             for a in node.get("agents") or []
         )
+        if node.get("mcp"):
+            flags.append(f"mcp:{node['mcp']}")
         lines.append("  " * depth + " ".join([head, *flags]) + (f"  {chips}" if chips else ""))
         stack.extend((child, depth + 1) for child in reversed(node.get("children") or []))
     return lines

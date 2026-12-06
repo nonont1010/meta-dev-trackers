@@ -18,6 +18,7 @@ import re
 import sys
 from typing import Mapping, Protocol
 
+from metatrack import mcp as mcp_mod
 from metatrack.errors import ValidationError
 from metatrack.model import ID_RE
 
@@ -89,6 +90,7 @@ def validate_host_record(raw: object) -> dict:
         if val is not None and not isinstance(val, str):
             raise ValidationError("bad_host", f"{key} must be text or null")
         out[key] = _clean(val) or ("" if key in ("label", "archRaw") else None)
+    out["mcp"] = mcp_mod.clean_records(raw.get("mcp"))
     return out
 
 
