@@ -145,7 +145,8 @@ def run_tui(store) -> int:
         view: dict = {"selected": 0, "help_open": False, "rows": 0}
         while True:
             now = system_now()
-            if view.pop("action", None) == "scrape":
+            action = view.pop("action", None)
+            if action == "scrape":
                 try:
                     res = commands.scrape(store, now=now)
                     view["status"] = (
@@ -154,7 +155,7 @@ def run_tui(store) -> int:
                     )
                 except TrackerError as exc:  # shown, not raised: the TUI keeps running
                     view["status"] = f"scrape: {exc}"
-            if view.pop("action", None) == "record":
+            if action == "record":
                 try:
                     if commands.record_status(store, now=now)["recording"]:
                         commands.record_stop(store, now=now)
