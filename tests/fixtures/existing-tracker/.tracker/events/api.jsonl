@@ -1,0 +1,3 @@
+{"t":"2026-01-01T00:00:00.000Z","agent":"api","state":"start","pct":0,"msg":"starting"}
+not valid json at all {{{
+{"t":"2026-01-01T00:00:01.000Z","agent":"api","state":"progress","pct":10,"msg":"warming up"}

@@ -10,4 +10,5 @@ input/*
 output/*
 !output/README.md
 .tracker/
+!tests/fixtures/existing-tracker/.tracker/
 .om1/

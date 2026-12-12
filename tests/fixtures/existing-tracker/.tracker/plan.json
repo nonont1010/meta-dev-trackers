@@ -1,0 +1,22 @@
+{
+  "project": "Existing",
+  "tagline": "",
+  "startedAt": "2026-01-01T00:00:00.000Z",
+  "appUrl": "",
+  "appLabel": "",
+  "targets": [["core", "Core"]],
+  "phases": [{"id": "p1", "name": "Build", "status": "active", "startedAt": null, "endedAt": null}],
+  "agents": [
+    {
+      "id": "api",
+      "name": "API",
+      "role": "backend",
+      "model": "sonnet",
+      "phase": "p1",
+      "wave": 1,
+      "kind": "agent",
+      "owns": ["src/"],
+      "desc": ""
+    }
+  ]
+}
