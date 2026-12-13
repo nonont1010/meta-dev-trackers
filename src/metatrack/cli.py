@@ -79,7 +79,7 @@ Global options (before or after the subcommand):
   --url URL    client mode: send commands to a tracker server (else $TRACKER_URL).
                Loopback only (reach a remote server through `ssh -R`).
   --allow-insecure-url  allow a non-loopback URL; warns on every call
-  -h, --help   show this help and exit
+  -h, --help   show this help and exit; after a command, nothing is run
 
 Commands:
   init [NAME] [--force]
@@ -155,6 +155,18 @@ def parse_serve_bind(args: list[str]) -> tuple[str, int]:
             continue
         i += 1
     return host, port
+
+
+# These take free text, where a later "--help" is part of the message.
+_TEXT_COMMANDS = frozenset({"event", "set", "check", "--check", "feedback"})
+
+
+def _wants_help(rest: list[str]) -> bool:
+    """True when -h/--help asks for help, so the command must not run."""
+    head = rest[0]
+    if head in _TEXT_COMMANDS or head not in _SUBCOMMAND_WORDS | {"-h", "--help"}:
+        rest = rest[:3]
+    return "-h" in rest or "--help" in rest
 
 
 def _strip_globals(argv: list[str]) -> tuple[Path | None, bool, list[str]]:
@@ -436,9 +448,6 @@ def _dispatch(store: Store, use_json: bool, rest: list[str]) -> int:
         raise ValidationError("bad_state", "missing command")
 
     head = rest[0]
-    if head in ("-h", "--help"):
-        print(_HELP, end="")
-        return 0
 
     if head in _SUBCOMMAND_WORDS:
         cmd = _ALIASES.get(head, head)
@@ -795,15 +804,15 @@ def main(argv: list[str] | None = None) -> int:
         _emit_error(exc)
         return _exit_code(exc)
 
-    if not rest or all(tok in ("-h", "--help") for tok in rest):
-        print(_HELP, end="")
-        return 0
-
     try:
         url, allow_insecure, rest = _strip_client_flags(rest)
     except TrackerError as exc:
         _emit_error(exc)
         return _exit_code(exc)
+    if not rest or _wants_help(rest):
+        print(_HELP, end="")
+        return 0
+
     if url is None:
         url = os.environ.get("TRACKER_URL") or None
     root = _resolve_root(explicit_root)
@@ -884,9 +893,6 @@ def _dispatch_remote(cl, root: Path, use_json: bool, rest: list[str]) -> int:
     from metatrack.client import seg
 
     head = rest[0]
-    if head in ("-h", "--help"):
-        print(_HELP, end="")
-        return 0
     if head in _SUBCOMMAND_WORDS:
         cmd, args = _ALIASES.get(head, head), rest[1:]
     else:

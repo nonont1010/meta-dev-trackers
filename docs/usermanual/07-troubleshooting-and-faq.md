@@ -21,7 +21,7 @@ When `scripts/verify.sh` prints `FAIL`, open the `fail.txt` it names. That file 
 
 **Where is the sound studio?** On the web page, and in `meta-track preset`. Playback waits for a click and stays silent when reduced motion is set. The TUI and GUI show the mix line and can list presets. They do not open an audio device.
 
-**Can I point `serve --help` at the help text?** No. Help is `meta-track --help`. `serve --help` is treated as a serve request.
+**Does `meta-track serve --help` start a server?** No. `--help` after a command prints the help and runs nothing. See [running](../running.md) for the free-text exception.
 
 **How do I track an agent on another machine?** Run `serve` on your machine, connect with `ssh -R 4780:127.0.0.1:4780 build-arm1`, then on that machine set `TRACKER_URL=http://127.0.0.1:4780` and use `meta-track` as usual. See [how-to](../how-to.md#track-agents-on-another-machine).
 

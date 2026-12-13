@@ -1,6 +1,7 @@
 #!/bin/sh
 # Run meta-track from a source checkout. Honors PYTHON (default: python3).
-cd "$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)" || exit 2
+repo="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)" || exit 2
 PYTHON="${PYTHON:-python3}"
-export PYTHONPATH="src${PYTHONPATH:+:$PYTHONPATH}"
-exec "$PYTHON" -m metatrack "$@"
+export PYTHONPATH="$repo/src${PYTHONPATH:+:$PYTHONPATH}"
+# -P: never import modules from the folder the caller is in.
+exec "$PYTHON" -P -m metatrack "$@"

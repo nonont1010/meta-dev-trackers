@@ -27,7 +27,7 @@ export PYTHON=/usr/bin/python3   # any Python 3.11+ with Tk if you want the GUI
 bin/meta-track --help
 ```
 
-`bin/meta-track` puts `src` on `PYTHONPATH` and runs `python -m metatrack`. There is no package index release.
+`bin/meta-track` puts the checkout's `src` on `PYTHONPATH` and runs `python -P -m metatrack` in the folder you call it from. There is no package index release.
 
 ## Commands
 
@@ -77,7 +77,7 @@ Global options may appear before or after the command: `--root DIR`, `--json`, `
 
 Aliases: `--init`, `--check`, `--phase`, `--tokens`.
 
-Help is `meta-track --help`. Putting `--help` after `serve` is parsed as a serve invocation, not as help text.
+`-h` or `--help` prints the help and runs nothing, including after a command (`meta-track serve --help`). For `event`, the agent shorthand, `set`, `check` and `feedback`, it counts only as the first or second word after the command or agent; later it is part of the message.
 
 ## Environment
 
