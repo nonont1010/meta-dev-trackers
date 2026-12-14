@@ -19,6 +19,19 @@ The script prints one line. `PASS` means every selected stage exited 0 and no st
 
 `--only`, `--tier`, `--match`, `--failed`, `--list`, `--status`, and `--report` select or inspect a run. Details land in `target/verify/`, which is gitignored.
 
+### Linux without system Tk or a display
+
+On a Linux box whose Python cannot import tkinter, or which has no X display, run the full gate with a `uv`-managed Python (it ships its own Tk) under a virtual X server. This needs `uv` and `xvfb-run`. From the repo root:
+
+```bash
+venv="$(mktemp -d)/venv"
+uv venv --python-preference only-managed --python 3.12 "$venv"
+uv pip install --python "$venv/bin/python" pytest
+PYTHON="$venv/bin/python" xvfb-run -a scripts/verify.sh
+```
+
+This tests against the Tk bundled with that Python, not the system Tk.
+
 ## Tiers
 
 | Tier | What it holds |
