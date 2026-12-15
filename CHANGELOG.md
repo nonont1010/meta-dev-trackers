@@ -1,0 +1,42 @@
+# Changelog
+
+All notable changes to this project are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-14
+
+First release. `metatrack` needs Python 3.11 or later, has no runtime
+dependencies, and runs from a checkout with `bin/meta-track`.
+
+### Added
+
+- One tracker for parallel work, with a CLI, a TUI, a Tk window and a web page
+  that call the same commands and write one `.tracker/` directory.
+- Agent events, plan phases, checks and feedback comments. The on-disk layout is
+  compatible with swarm and gantt `.tracker/` directories, and build-tracker task
+  files can be imported.
+- A web page with a sound studio, a project book, phase lanes and a sidekick dock.
+- Studio recording of audio, state frames and optional page snapshots, with
+  length and size limits.
+- Token counts scraped from Claude Code and Antigravity transcripts, with
+  estimated cost. The figures come from a built-in rate table and are not an
+  invoice.
+- Session listing and linking for those two harnesses, and a last-seen time for
+  each agent.
+- Host detection and registration, a container and VM inventory, and a tree
+  showing which host each agent runs on.
+- Reporting from agents on other machines through an SSH tunnel.
+- A list of the MCP servers configured for eight coding harnesses, and which ones
+  Claude agents call.
+
+### Security
+
+- The web server has no login and binds to `127.0.0.1:4780` unless you pass
+  `--host`.
+- Cross-origin POSTs are refused on write routes, apart from the feedback routes'
+  `previewOrigins` allowlist.
+- Requests whose `Host` header does not name the tracker are refused.
+- The MCP listing does not record server args, env, headers or full URLs.
+
+[0.1.0]: https://github.com/nonont1010/meta-dev-trackers/releases/tag/v0.1.0
