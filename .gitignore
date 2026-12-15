@@ -12,3 +12,4 @@ output/*
 .tracker/
 !tests/fixtures/existing-tracker/.tracker/
 .om1/
+.codegraph/
