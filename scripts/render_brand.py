@@ -94,7 +94,7 @@ def hero_svg() -> str:
   <text x="430" y="210" fill="{CYAN}" font-family="ui-monospace, monospace" font-size="22" letter-spacing="3">CLI · TUI · GUI · WEB</text>
   <text x="430" y="258" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="18">one snapshot · four surfaces · loopback by default</text>
   <rect x="430" y="286" width="168" height="36" rx="6" fill="none" stroke="{EMERALD}" stroke-width="2"/>
-  <text x="446" y="310" fill="{EMERALD}" font-family="ui-monospace, monospace" font-size="16">v0.1.0  PASS</text>
+  <text x="446" y="310" fill="{EMERALD}" font-family="ui-monospace, monospace" font-size="16">v0.2.0  PASS</text>
 </svg>
 '''
 

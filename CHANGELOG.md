@@ -4,7 +4,7 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-15
 
 ### Added
 
@@ -46,4 +46,5 @@ dependencies, and runs from a checkout with `bin/meta-track`.
 - Requests whose `Host` header does not name the tracker are refused.
 - The MCP listing does not record server args, env, headers or full URLs.
 
+[0.2.0]: https://github.com/nonont1010/meta-dev-trackers/releases/tag/v0.2.0
 [0.1.0]: https://github.com/nonont1010/meta-dev-trackers/releases/tag/v0.1.0
