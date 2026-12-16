@@ -14,7 +14,7 @@ Python 3.11 or newer. The GUI needs Tk. Nothing is installed from a package inde
 
 ## Bootstrap
 
-There is one checkout scope. `bin/meta-track` runs the source tree in place. There is no `--global` or `--prefix` installer.
+`bin/meta-track` runs the source tree in place. To get a `meta-track` command on your `PATH` instead, run `uv tool install .` in the checkout; see [running](../running.md#install).
 
 ```bash
 git clone https://github.com/nonont1010/meta-dev-trackers.git

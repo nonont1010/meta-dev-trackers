@@ -4,6 +4,13 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Installable package with a `meta-track` command: `uv tool install .`,
+  `pipx install .` or `pip install .` from a checkout.
+
 ## [0.1.0] - 2026-12-14
 
 First release. `metatrack` needs Python 3.11 or later, has no runtime

@@ -20,7 +20,7 @@ No pip packages are required to run the tracker. The test gate uses pytest, whic
 
 ## Install
 
-From a checkout, no install step:
+A checkout runs with no install step:
 
 ```bash
 export PYTHON=/usr/bin/python3   # any Python 3.11+ with Tk if you want the GUI
@@ -28,6 +28,15 @@ bin/meta-track --help
 ```
 
 `bin/meta-track` puts the checkout's `src` on `PYTHONPATH` and runs `python -P -m metatrack` in the folder you call it from. There is no package index release.
+
+To get a `meta-track` command on your `PATH`, install the checkout:
+
+```bash
+uv tool install .                              # or: pipx install .
+uv tool install --python /usr/bin/python3 .    # choose a Python with Tk for `meta-track gui`
+```
+
+In a virtualenv, `pip install .` does the same. The build downloads `setuptools`; the installed tracker still has no dependencies. The installed copy does not follow the checkout: after `git pull`, run `uv tool install --reinstall .`. `PYTHON` has no effect on the installed command.
 
 ## Commands
 

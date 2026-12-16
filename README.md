@@ -22,6 +22,8 @@ bin/meta-track --root /path/to/project show
 
 `show` prints `api running api reading the contract`.
 
+To get a `meta-track` command on your `PATH`, run `uv tool install .` in the checkout. See [running](docs/running.md#install).
+
 Verify the checkout:
 
 ```bash
