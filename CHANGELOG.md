@@ -4,6 +4,14 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-23
+
+### Added
+
+- On-demand MP4 export for stopped Studio recordings (`meta-track record export ID [--out PATH] [--source auto|shots|states] [--force]`), using an optional `ffmpeg` binary on `PATH` and a pure-Python 1280×720 PPM frame renderer with zero Python runtime dependencies.
+- `GET /api/recordings/<id>/mp4` streaming endpoint and `Export MP4` download link on stopped recordings in the Studio web UI.
+- Remote client download support (`meta-track --url ... record export`).
+
 ## [0.2.0] - 2026-12-15
 
 ### Added
@@ -46,5 +54,6 @@ dependencies, and runs from a checkout with `bin/meta-track`.
 - Requests whose `Host` header does not name the tracker are refused.
 - The MCP listing does not record server args, env, headers or full URLs.
 
+[0.3.0]: https://github.com/nonont1010/meta-dev-trackers/releases/tag/v0.3.0
 [0.2.0]: https://github.com/nonont1010/meta-dev-trackers/releases/tag/v0.2.0
 [0.1.0]: https://github.com/nonont1010/meta-dev-trackers/releases/tag/v0.1.0
