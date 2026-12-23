@@ -11,9 +11,12 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import os
 import sys
+import tempfile
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Callable
 from urllib.parse import quote, urlsplit
 
@@ -151,6 +154,59 @@ class Client:
 
     def post(self, path: str, body: object) -> dict:
         return self._send("POST", path, body)
+
+    def download(self, path: str, dest: Path, *, force: bool = False, timeout: float = 310.0) -> dict:
+        dest = Path(dest)
+        if dest.exists() and dest.is_dir():
+            raise ValidationError("bad_path", f"output path is a directory: {dest}")
+        if dest.parent.exists() and not dest.parent.is_dir():
+            raise ValidationError("bad_path", f"output parent is not a directory: {dest.parent}")
+        if dest.exists() and not force:
+            raise ValidationError("file_exists", f"output file already exists: {dest}")
+        if self.insecure:
+            self._warn(f"meta-track: warning: sending to {self.base} without SSH; "
+                       "anyone on the network can read and forge this traffic")
+        headers = self._headers()
+        headers["Accept"] = "video/mp4, application/json"
+        req = urllib.request.Request(self.base + path, method="GET", headers=headers)
+        try:
+            with self._opener.open(req, timeout=timeout) as resp:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                fd, tmp_name = tempfile.mkstemp(dir=dest.parent, prefix=".metatrack-dl-", suffix=".tmp")
+                tmp_path = Path(tmp_name)
+                total = 0
+                try:
+                    with os.fdopen(fd, "wb") as dst:
+                        while True:
+                            chunk = resp.read(65536)
+                            if not chunk:
+                                break
+                            dst.write(chunk)
+                            total += len(chunk)
+                    os.replace(tmp_path, dest)
+                except Exception:
+                    try:
+                        tmp_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                    raise
+                return {"bytes": total, "headers": {k.lower(): v for k, v in resp.headers.items()}}
+        except urllib.error.HTTPError as e:
+            raw, status = e.read(_MAX_RESPONSE + 1), e.code
+            try:
+                obj = json.loads(raw.decode("utf-8")) if raw else {}
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                obj = {}
+            err = obj.get("error") if isinstance(obj, dict) else None
+            code = err.get("code") if isinstance(err, dict) else "http_error"
+            message = err.get("message") if isinstance(err, dict) else f"HTTP {status}"
+            cls = _ERROR_BY_STATUS.get(status, StorageError)
+            raise cls(str(code), str(message)) from None
+        except TrackerError:
+            raise
+        except (urllib.error.URLError, OSError) as e:
+            reason = getattr(e, "reason", e)
+            raise StorageError("server_unreachable", f"cannot reach {self.base}: {reason}") from None
 
 
 def seg(value: str) -> str:

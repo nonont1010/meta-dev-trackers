@@ -20,6 +20,8 @@ def test_index_html_has_record_ui_without_innerhtml():
     page = (RES / "index.html").read_text(encoding="utf-8")
     assert 'id="rec-toggle"' in page
     assert "/api/recordings" in page
+    assert "Export MP4" in page
+    assert "/mp4" in page
     assert not re.search(r"innerHTML\s*=", page)
     assert not re.search(r"innerHTML\s*=", (RES / "studio.js").read_text(encoding="utf-8"))
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import re
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -256,7 +257,7 @@ class _Responded(Exception):
 
 
 _REC_RAW_RE = re.compile(r"^/api/recordings/([^/]+)/(audio|shot)$")
-_REC_GET_RE = re.compile(r"^/api/recordings/([^/]+)(?:/(audio|states|shots/([0-9]+)))?$")
+_REC_GET_RE = re.compile(r"^/api/recordings/([^/]+)(?:/(audio|states|mp4|shots/([0-9]+)))?$")
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -396,11 +397,27 @@ class _Handler(BaseHTTPRequestHandler):
         elif what == "audio":
             mime, chunks = recording.audio_stream(store, rec_id)
             self._send_files(mime, chunks)
+        elif what == "mp4":
+            query = parse_qs(urlsplit(self.path).query)
+            source = query.get("source", ["auto"])[-1]
+            with tempfile.TemporaryDirectory(prefix="metatrack-http-mp4-") as tmp_str:
+                out_path = Path(tmp_str) / "export.mp4"
+                info = commands.record_export(store, rec_id, out_path, source=source, force=True)
+                self._send_files(
+                    "video/mp4",
+                    [out_path],
+                    extra_headers={
+                        "Content-Disposition": f'attachment; filename="{info["id"]}.mp4"',
+                        "X-Metatrack-Source": str(info["source"]),
+                        "X-Metatrack-Frames": str(info["frames"]),
+                        "X-Metatrack-Audio": "1" if info["hasAudio"] else "0",
+                    },
+                )
         else:
             mime, p = recording.shot_path(store, rec_id, int(shot_n))
             self._send_files(mime, [p])
 
-    def _send_files(self, mime: str, paths: list) -> None:
+    def _send_files(self, mime: str, paths: list, *, extra_headers: dict[str, str] | None = None) -> None:
         sizes = []
         try:
             for p in paths:
@@ -410,6 +427,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(sum(sizes)))
+        for k, v in (extra_headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         for p, size in zip(paths, sizes):
             left = size

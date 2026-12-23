@@ -114,6 +114,7 @@ Commands:
   mcp [--harness H]        MCP servers in harness config files on this machine (writes nothing,
                            runs nothing; never reads args, env, headers or full URLs)
   record start [--label TEXT] | stop | status | tick
+  record export ID [--out PATH] [--source auto|shots|states] [--force]
   record config [--max-hours H] [--max-mb N] [--total-gb N] [--audio on|off] [--bitrate N]
                 [--chunk-sec N] [--states on|off] [--state-every N] [--shots on|off]
                 [--shot-every N] [--shot-width N] [--shot-quality Q] [--shot-max-kb N] [--reset]
@@ -330,6 +331,16 @@ _CONFIG_FLAGS = (
 )
 
 
+def _export_line(result: dict) -> str:
+    from metatrack import recording as rec_mod
+
+    audio = ", audio" if result.get("hasAudio") else ""
+    return (
+        f"{result['path']} ({rec_mod._size(result['bytes'])}, "
+        f"{result['source']}, {result['frames']} frames{audio})"
+    )
+
+
 def _record_cmd(store, args: list[str], now, use_json: bool) -> dict:
     action = args[0] if args else "status"
     rest = list(args[1:])
@@ -348,6 +359,16 @@ def _record_cmd(store, args: list[str], now, use_json: bool) -> dict:
         meta = commands.record_tick(store, now=now)
         result = {"recording": meta}
         line = (f"{meta['id']} states={meta['states']}" if meta else "not recording")
+    elif action == "export":
+        out_opt = _take_opt(rest, "--out")
+        source = _take_opt(rest, "--source") or "auto"
+        force = _pop_flag(rest, "--force")
+        if not rest:
+            raise ValidationError("bad_id", "record export requires ID")
+        if len(rest) > 1:
+            raise ValidationError("bad_command", f"unexpected arguments: {' '.join(rest[1:])}")
+        result = commands.record_export(store, rest[0], out_opt, source=source, force=force)
+        line = _export_line(result)
     elif action == "config":
         reset = _pop_flag(rest, "--reset")
         changes: dict = {}
@@ -1029,6 +1050,36 @@ def _dispatch_remote(cl, root: Path, use_json: bool, rest: list[str]) -> int:
             elif action == "status":
                 result = cl.get("/api/recordings")
                 line = f"recording {result['active']}" if result.get("active") else "not recording"
+            elif action == "export":
+                rest2 = list(args[1:])
+                out_opt = _take_opt(rest2, "--out")
+                source = _take_opt(rest2, "--source") or "auto"
+                force = _pop_flag(rest2, "--force")
+                if not rest2:
+                    raise ValidationError("bad_id", "record export requires ID")
+                if len(rest2) > 1:
+                    raise ValidationError("bad_command", f"unexpected arguments: {' '.join(rest2[1:])}")
+                rec_id = rest2[0]
+                if source not in ("auto", "shots", "states"):
+                    raise ValidationError("bad_source", f"source must be auto, shots, or states; got {source!r}")
+                if out_opt is None and not model.ID_RE.match(rec_id):
+                    raise NotFound("unknown_recording", f"unknown recording {rec_id!r}")
+                dest = Path(out_opt) if out_opt is not None else (Path.cwd() / f"{rec_id}.mp4")
+                dl = cl.download(f"/api/recordings/{seg(rec_id)}/mp4?source={seg(source)}", dest, force=force)
+                hdrs = dl["headers"]
+                try:
+                    frames = int(hdrs.get("x-metatrack-frames", "0"))
+                except ValueError:
+                    frames = 0
+                result = {
+                    "id": rec_id,
+                    "path": str(dest),
+                    "bytes": dl["bytes"],
+                    "source": hdrs.get("x-metatrack-source", source),
+                    "frames": frames,
+                    "hasAudio": hdrs.get("x-metatrack-audio") == "1",
+                }
+                line = _export_line(result)
             else:
                 raise ValidationError("not_remote", f"record {action or '(none)'} is not available in client mode")
         elif cmd == "feedback":

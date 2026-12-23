@@ -105,7 +105,7 @@ def test_every_recording_post_refuses_cross_origin(server, origin, path):
 
 
 @pytest.mark.parametrize("rid", ["..", "%2e%2e", "..%2f..%2fetc", "rec-x", "%2e%2e%2f%2e%2e", "REC-20261205-100000"])
-@pytest.mark.parametrize("tail", ["", "/audio", "/states", "/shots/1"])
+@pytest.mark.parametrize("tail", ["", "/audio", "/states", "/mp4", "/shots/1"])
 def test_bad_ids_are_404_on_get(server, rid, tail):
     _, port = server
     assert _req(port, "GET", f"/api/recordings/{rid}{tail}", None)[0] == 404

@@ -616,3 +616,18 @@ recording_config = recording.read_config
 set_recording_config = recording.set_config
 append_audio = recording.append_audio
 append_shot = recording.append_shot
+
+
+def record_export(
+    store: Store,
+    rec_id: str,
+    out_path: str | Path | None = None,
+    *,
+    source: str = "auto",
+    force: bool = False,
+    ffmpeg_bin: str | None = None,
+) -> dict:
+    from metatrack import mp4
+
+    dest = Path(out_path) if out_path is not None else (Path.cwd() / f"{rec_id}.mp4")
+    return mp4.export_mp4(store, rec_id, dest, source=source, force=force, ffmpeg_bin=ffmpeg_bin)

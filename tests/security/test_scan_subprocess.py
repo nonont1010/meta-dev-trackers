@@ -40,9 +40,18 @@ def test_timeout_maps(monkeypatch):
 
 
 def test_only_hosts_imports_subprocess():
-    users = [p.name for p in SRC.rglob("*.py")
-             if re.search(r"^\s*(import subprocess|from subprocess)", p.read_text(), re.M)]
-    assert users == ["hosts.py"]
+    users = sorted(
+        p.name for p in SRC.rglob("*.py")
+        if re.search(r"^\s*(import subprocess|from subprocess)", p.read_text(), re.M)
+    )
+    assert users == ["hosts.py", "mp4.py"]
+
+
+def test_mp4_subprocess_is_safe():
+    text = (SRC / "mp4.py").read_text(encoding="utf-8")
+    assert "shell=True" not in text
+    assert "shell=False" in text
+    assert "stdin=subprocess.DEVNULL" in text
 
 
 class R:
