@@ -1,3 +1,3 @@
 """Unified tracker. Adapters import submodules directly; this file stays import-light."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

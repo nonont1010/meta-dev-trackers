@@ -4,6 +4,17 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-24
+
+### Added
+
+- `set pending --force` rewind for started tasks (`commands.set_task(..., force=True)`, CLI `meta-track set ID pending [NOTE...] --force`, and `POST /api/set` `{force: true}`), appending a `reset` event so derived state returns to `queued`. Unforced `set pending` still raises `cannot_rewind`.
+- Tron palette switcher in the web UI (`#theme-toggle`, `data-theme="tron"`), persisted in `localStorage`.
+
+### Changed
+
+- Synced `spec/03-unified-tracker/` docs (`tasks.md`, `plan.md`, `contracts/api.md`, `data-model.md`) with shipped waves and features.
+
 ## [0.3.0] - 2026-12-23
 
 ### Added
@@ -54,6 +65,7 @@ dependencies, and runs from a checkout with `bin/meta-track`.
 - Requests whose `Host` header does not name the tracker are refused.
 - The MCP listing does not record server args, env, headers or full URLs.
 
+[0.4.0]: https://github.com/nonont1010/meta-dev-trackers/releases/tag/v0.4.0
 [0.3.0]: https://github.com/nonont1010/meta-dev-trackers/releases/tag/v0.3.0
 [0.2.0]: https://github.com/nonont1010/meta-dev-trackers/releases/tag/v0.2.0
 [0.1.0]: https://github.com/nonont1010/meta-dev-trackers/releases/tag/v0.1.0
