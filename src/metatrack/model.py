@@ -17,7 +17,7 @@ from metatrack.mcp import MCP_HARNESSES
 
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 
-EVENT_STATES = {"start", "progress", "done", "blocked", "failed", "note"}
+EVENT_STATES = {"start", "progress", "done", "blocked", "failed", "note", "reset"}
 CHECK_STATUSES = {"pass", "fail", "running", "skip"}
 PHASE_STATUSES = {"pending", "active", "done"}
 DERIVED_STATES = {"queued", "running", "done", "blocked", "failed"}
@@ -153,6 +153,13 @@ def derive_agent(events: list[dict]) -> dict:
 
         if st == "note":
             saw_note = True
+            continue
+        if st == "reset":
+            state = "queued"
+            pct = None
+            started_at = None
+            ended_at = None
+            saw_note = False
             continue
         if st == "start":
             state = "running"

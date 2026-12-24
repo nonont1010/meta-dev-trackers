@@ -91,7 +91,7 @@ def _post_set(store: Store, body: object, now, headers=None):
     b = _as_dict(body)
     host = b.get("host") if "host" in b else _header_host(headers)
     return commands.set_task(store, b.get("id"), b.get("state"), b.get("note"), now=now, host=host,
-                             harness=b.get("harness"))
+                             harness=b.get("harness"), force=bool(b.get("force")))
 
 
 def _post_host(store: Store, body: object, now, headers=None):

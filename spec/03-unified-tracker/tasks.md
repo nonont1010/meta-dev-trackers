@@ -54,4 +54,4 @@ Owns: `tests/integration/test_surface_parity.py`, `tests/integration/test_compat
 
 ## Wave D — studio, book, sidekick
 
-Not started. Spec: `08-studio-book-sidekick.md`. Starts after Wave C. Do not add its files or snapshot keys during Waves A–C.
+Shipped. Spec: `08-studio-book-sidekick.md`. Later waves shipped in `spec/04-transcript-scraping/`, `spec/05-build-topology/`, `spec/06-recording/` (including `mp4-export.md`), and `spec/07-mcp-awareness/`.

@@ -86,7 +86,7 @@ Commands:
   event AGENT STATE [PCT] MSG... [--harness NAME]
                            NAME: claude|antigravity|gemini|cursor|codex|grok|pi|opencode
                            (else $TRACKER_HARNESS, else claude when CLAUDECODE=1)
-  set ID pending|running|done|failed [NOTE...] [--harness NAME]
+  set ID pending|running|done|failed [NOTE...] [--force] [--harness NAME]
   check NAME pass|fail|running|skip [DETAIL...]
   phase ID pending|active|done
   tokens AGENT INPUT CACHE_READ OUTPUT [CONTEXT_USED] [MODEL]
@@ -494,13 +494,14 @@ def _dispatch(store: Store, use_json: bool, rest: list[str]) -> int:
 
         elif cmd == "set":
             args = list(args)
+            force = _pop_flag(args, "--force")
             harness = commands.local_harness(_take_opt(args, "--harness"))
             if len(args) < 2:
                 raise ValidationError("bad_state", "set requires ID and state")
             task_id, state = args[0], args[1]
             note = " ".join(args[2:])
             result = commands.set_task(store, task_id, state, note, now=now,
-                                       host=commands.local_host_id(), harness=harness)
+                                       host=commands.local_host_id(), harness=harness, force=force)
 
         elif cmd == "check":
             if len(args) < 2:

@@ -121,6 +121,26 @@ def test_set_task_pending_from_queued_is_noop(store):
     assert store.read_events("t1") == []
 
 
+def test_set_task_pending_force_rewinds_started_task(store):
+    commands.init_project(store, "Demo", force=False, now=NOW)
+    plan = store.load_plan()
+    plan["agents"].append({"id": "t1", "name": "T1", "role": "task", "model": "", "phase": "", "wave": None, "kind": "task", "owns": [], "desc": ""})
+    store.save_plan(plan)
+    commands.set_task(store, "t1", "done", "finished", now=NOW)
+
+    result = commands.set_task(store, "t1", "pending", "retry", now=later(1), force=True)
+    assert result["event"]["state"] == "reset"
+    assert result["event"]["pct"] is None
+    assert result["event"]["msg"] == "retry"
+
+    snap = commands.snapshot(store, now=later(1))
+    agent = next(a for a in snap["agents"] if a["id"] == "t1")
+    assert agent["state"] == "queued"
+    assert agent["pct"] is None
+    assert agent["startedAt"] is None
+    assert agent["endedAt"] is None
+
+
 # --- TC-N12: set_task no plan / unknown id -------------------------------
 
 

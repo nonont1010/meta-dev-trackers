@@ -82,6 +82,7 @@ Walk events in order, skipping lines that do not parse.
 - `done` → `done`, pct forced to `100`.
 - `blocked` → `blocked`; pct updates when not null.
 - `failed` → `failed`; pct updates when not null.
+- `reset` → `queued`, pct `null`, `startedAt` `null`, `endedAt` `null` (clears note-only `running`).
 - Only notes → `running`, pct `null`.
 - `lastMsg` / `lastT` come from the last kept event, including notes.
 - `startedAt` is the timestamp of the first `start`. `endedAt` is the timestamp of the latest `done`, `blocked`, or `failed`.
@@ -98,7 +99,7 @@ Walk events in order, skipping lines that do not parse.
 
 `set` looks up `task_id` in the plan. Missing plan → `NotFound` code `no_plan`. Unknown id → `NotFound` code `unknown_task`. No event is written in either case. `record_event` still accepts an id that is not in the plan (swarm unplanned agents).
 
-`set PENDING` is allowed only when derived state is `queued`. Any other derived state raises `InvalidTransition` code `cannot_rewind`.
+`set PENDING` is allowed when derived state is `queued` (no event written) or with `force=True` / `--force`, which appends a `reset` event so the task derives back to `queued`. Otherwise it raises `InvalidTransition` code `cannot_rewind`.
 
 `appUrl` is rendered as a link only when `safe_href` accepts it: `https://`, `http://`, or a single `/` that is not `//`. Any other value is kept in the snapshot and is not used as an `href`.
 

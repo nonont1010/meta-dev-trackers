@@ -219,7 +219,7 @@ Specified in `08-studio-book-sidekick.md`. It starts only after Wave C is green.
 | Pricing table drifts from a future gantt edit | Med | Low | pinned numbers in `test_tokens.py`; table is labeled illustrative |
 | Subagents edit the same file | Med | High | ownership table; no git operations |
 
-Accepted risks: no authentication on loopback HTTP; token USD figures are the gantt illustrative table, not an invoice; `set pending` cannot rewind a started task; MP4 capture and transcript scraping are deferred. The sound studio, first deferred here, shipped in Wave D.
+Accepted risks: no authentication on loopback HTTP; token USD figures are the gantt illustrative table, not an invoice. Shipped after Waves A–C: Wave D (sound studio, project book, phase lanes, sidekick), transcript scraping (Wave E), build topology (Wave F), studio recording and on-demand MP4 export (Wave G, `spec/06-recording/`), MCP awareness (Wave H), Tron palette switcher, and `set pending --force` rewind via `reset` events.
 
 ## 9. Verification Plan
 

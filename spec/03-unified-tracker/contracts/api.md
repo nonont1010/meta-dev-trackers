@@ -95,10 +95,10 @@ def record_event(store: Store, agent_id: str, state: str, pct: int | None, msg: 
     For `progress`, `blocked`, `failed`, and `note`, None is stored as null. A non-null pct must be an int in 0..100 or the error is bad_pct.
     Result: {event, truncated, snapshotHash}."""
 
-def set_task(store: Store, task_id: str, state: str, note: str, *, now: datetime) -> dict:
+def set_task(store: Store, task_id: str, state: str, note: str, *, now: datetime, force: bool = False) -> dict:
     """Build-tracker vocabulary. The id must already be in the plan.
     Missing plan → NotFound no_plan. Unknown id → NotFound unknown_task. Neither writes a file.
-    pending → InvalidTransition unless derived state is queued (then no new event).
+    pending → InvalidTransition unless derived state is queued (no new event) or force=True (records `reset`).
     running → record_event start pct 0. done → done pct 100. failed → failed pct null.
     Note is the message. Result: {event|None, snapshotHash}."""
 
@@ -216,7 +216,7 @@ Implemented by `metatrack.web.serve(store, host, port, *, poll_interval: float =
 | `GET /api/agent/<id>` | | `agent_events` |
 | `POST /api/init` | `{name, force?}` | `init_project` |
 | `POST /api/event` | `{agent, state, pct?, msg?, host?}` | `record_event`. `host` falls back to `X-Tracker-Host`. Wave H: `harness` is also accepted (bad value is `bad_harness`). |
-| `POST /api/set` | `{id, state, note?, host?}` | `set_task`. `host` falls back to `X-Tracker-Host`. |
+| `POST /api/set` | `{id, state, note?, host?, force?}` | `set_task`. `host` falls back to `X-Tracker-Host`. |
 | `POST /api/check` | `{name, status, detail?}` | `record_check` |
 | `POST /api/phase` | `{id, status}` | `set_phase` |
 | `POST /api/tokens` | `{agent, input, cacheRead, output, contextUsed?, model?}` | `record_tokens` |
@@ -268,7 +268,7 @@ function safeHref(url) {
 }
 ```
 
-Python `safe_href` uses the same three accept rules, including the rejection of `//`. Gallery images use `<img src="/files/` plus the snapshot's relative path, not a caller-supplied URL. Default theme is one high-contrast dark stylesheet. Waves A–C ship that page without the studio, the book, or the sidekick dock. Wave D adds those (`08-studio-book-sidekick.md`). No video recorder.
+Python `safe_href` uses the same three accept rules, including the rejection of `//`. Gallery images use `<img src="/files/` plus the snapshot's relative path, not a caller-supplied URL. Default theme is one high-contrast dark stylesheet with an optional `data-theme="tron"` palette switcher (`#theme-toggle`). Wave D adds the studio, book, and sidekick dock (`08-studio-book-sidekick.md`). Studio recording and on-demand MP4 export are Wave G (`spec/06-recording/`).
 
 ## MCP awareness (Wave H)
 
@@ -285,7 +285,7 @@ Contract: `spec/07-mcp-awareness/spec.md`. Snapshot additions:
 |---|---|---|
 | `serve` | TUI, GUI | Those surfaces are the interactive views. Starting a second listener is CLI-only. |
 | MCP tools | all | Not a surface in `spec/02-goals.md`. CLI and HTTP are the automation surfaces. |
-| MP4 recorder, Tron palette switcher | all | Still deferred. Binary-free studio recording is Wave G (`spec/06-recording/spec.md`). The sound studio, project book, phase lanes, and sidekick comments are Wave D (`08-studio-book-sidekick.md`), not part of Waves A–C. |
+| MP4 export, Tron palette switcher | — | Shipped. On-demand MP4 export for stopped recordings is in `spec/06-recording/mp4-export.md` (CLI `record export` and web `GET /api/recordings/<id>/mp4`). The Tron palette switcher is `#theme-toggle` in the web UI. |
 | Studio audio | CLI, TUI, GUI | Those surfaces list and save presets and show `mix_from_snapshot`. Only the web page opens an `AudioContext`. |
 | Linking from the TUI | TUI | The `L` panel lists sessions read-only. `link` is on the CLI, GUI, and web. Wave E (`spec/04-transcript-scraping/spec.md`). |
 | Multipart file upload | web | Import and manifest accept JSON (`tasks`, `manifest` text), not a browser file upload. |

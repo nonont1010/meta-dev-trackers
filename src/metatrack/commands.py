@@ -103,7 +103,7 @@ def record_event(store: Store, agent_id: str, state: str, pct: int | None, msg: 
 
 
 def set_task(store: Store, task_id: str, state: str, note: str, *, now: datetime,
-             host: str | None = None, harness: str | None = None) -> dict:
+             host: str | None = None, harness: str | None = None, force: bool = False) -> dict:
     validate_harness(harness)
     plan = store.load_plan()
     if plan is None:
@@ -117,7 +117,11 @@ def set_task(store: Store, task_id: str, state: str, note: str, *, now: datetime
         events = store.read_events(task_id)
         derived = model.derive_agent(events)
         if derived["state"] != "queued":
-            raise InvalidTransition("cannot_rewind", "cannot rewind a started task")
+            if not force:
+                raise InvalidTransition("cannot_rewind", "cannot rewind a started task")
+            result = record_event(store, task_id, "reset", None, note or "", now=now, host=host,
+                                  harness=harness)
+            return {"event": result["event"], "snapshotHash": result["snapshotHash"]}
         snap = snapshot(store, now=now)
         return {"event": None, "snapshotHash": snap["hash"]}
     if state == "running":
